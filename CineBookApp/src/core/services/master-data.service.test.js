@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { displayValue, fetchMasterData } from './master-data.service.js'
+import { clearMasterDataCache, displayValue, fetchMasterData } from './master-data.service.js'
 
 const masterData = {
   cities: [{ cityid: 1, cityname: 'Hà Nội', isactive: true }],
@@ -13,6 +13,7 @@ const masterData = {
 }
 
 test('fetches and validates the complete Master Data API payload', async () => {
+  clearMasterDataCache()
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({ data: masterData }), { status: 200 })
   assert.deepEqual(await fetchMasterData(), masterData)
@@ -20,10 +21,26 @@ test('fetches and validates the complete Master Data API payload', async () => {
 })
 
 test('rejects an incomplete Master Data API payload', async () => {
+  clearMasterDataCache()
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(JSON.stringify({ data: { cities: [] } }), { status: 200 })
   await assert.rejects(fetchMasterData(), /không hợp lệ/)
   globalThis.fetch = originalFetch
+})
+
+test('returns the in-memory Master Data cache until it is refreshed', async () => {
+  clearMasterDataCache()
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Response(JSON.stringify({ data: masterData }), { status: 200 })
+  }
+  await fetchMasterData()
+  await fetchMasterData()
+  assert.equal(calls, 1)
+  globalThis.fetch = originalFetch
+  clearMasterDataCache()
 })
 
 test('formats database relations and derived counts', () => {

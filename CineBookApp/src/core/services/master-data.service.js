@@ -1,8 +1,52 @@
 import { catalogs } from '../models/master-data.js'
+import { ensureCsrfToken } from './auth.service.js'
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
+const cacheKey = 'cinebook:master-data:v1'
+const cacheLifetimeMs = 5 * 60 * 1000
+let memoryCache = null
+let requestInFlight = null
 
-export async function fetchMasterData() {
+function isValidPayload(data) {
+  return Object.keys(catalogs).every(key => Array.isArray(data?.[key]))
+}
+
+function readCache() {
+  if (memoryCache && Date.now() - memoryCache.savedAt < cacheLifetimeMs) return memoryCache.data
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey))
+    if (cached && Date.now() - cached.savedAt < cacheLifetimeMs && isValidPayload(cached.data)) {
+      memoryCache = cached
+      return cached.data
+    }
+    localStorage.removeItem(cacheKey)
+  } catch {
+    localStorage.removeItem(cacheKey)
+  }
+  return null
+}
+
+function writeCache(data) {
+  memoryCache = { data, savedAt: Date.now() }
+  if (typeof localStorage === 'undefined') return
+  try { localStorage.setItem(cacheKey, JSON.stringify(memoryCache)) } catch { /* Cache is optional. */ }
+}
+
+export function clearMasterDataCache() {
+  memoryCache = null
+  if (typeof localStorage !== 'undefined') localStorage.removeItem(cacheKey)
+}
+
+export function fetchMasterData({ force = false } = {}) {
+  const cached = force ? null : readCache()
+  if (cached) return Promise.resolve(cached)
+  if (requestInFlight) return requestInFlight
+  requestInFlight = requestMasterData().finally(() => { requestInFlight = null })
+  return requestInFlight
+}
+
+async function requestMasterData() {
   let response
   try {
     response = await fetch(`${apiBaseUrl}/master-data`, {
@@ -23,8 +67,34 @@ export async function fetchMasterData() {
     }
   }
 
+  writeCache(payload.data)
   return payload.data
 }
+
+async function writeMasterData(method, path, body) {
+  let response
+  try {
+    response = await fetch(`${apiBaseUrl}/master-data/${path}`, {
+      method,
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'X-CSRF-TOKEN': await ensureCsrfToken(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+  } catch {
+    throw new Error('Không thể kết nối máy chủ. Vui lòng thử lại sau.')
+  }
+  const payload = await response.json().catch(() => null)
+  if (!response.ok || !isValidPayload(payload?.data)) {
+    const messages = payload?.errors ? Object.values(payload.errors).flat().join(' ') : ''
+    throw new Error(messages || payload?.message || 'Không thể lưu thay đổi.')
+  }
+  writeCache(payload.data)
+  return payload.data
+}
+
+export function createMasterData(catalog, values) { return writeMasterData('POST', catalog, values) }
+export function updateMasterData(catalog, id, values) { return writeMasterData('PUT', `${catalog}/${id}`, values) }
+export function deleteMasterData(catalog, id) { return writeMasterData('DELETE', `${catalog}/${id}`) }
 
 export function displayValue(key, column, row, data) {
   if (column === 'totalscreens') return data.screens.filter(screen => screen.theaterid === row.theaterid).length

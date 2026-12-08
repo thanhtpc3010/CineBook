@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { authService } from '../core/services/auth.service'
+import { clearMasterDataCache } from '../core/services/master-data.service'
 import { AuthContext } from './auth.context'
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -20,9 +21,10 @@ export function AuthProvider({ children }) {
     }).finally(() => { if (active) setChecking(false) })
     return () => { active = false }
   }, [])
-  async function login(values) { setUser(await authService.login(values)); setSessionError(null) }
+  async function login(values) { clearMasterDataCache(); setUser(await authService.login(values)); setSessionError(null) }
   async function logout() {
     try { await authService.logout() } catch (error) { if (error.status !== 401) throw error }
+    clearMasterDataCache()
     setUser(null)
   }
   return <AuthContext.Provider value={{ user, checking, sessionError, login, logout, retry }}>{children}</AuthContext.Provider>

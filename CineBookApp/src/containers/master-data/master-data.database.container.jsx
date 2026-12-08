@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import { catalogs, columnLabels } from '../../core/models/master-data'
-import { displayValue, fetchMasterData } from '../../core/services/master-data.service'
+import { createMasterData, deleteMasterData, displayValue, fetchMasterData, updateMasterData } from '../../core/services/master-data.service'
 
 export default function DatabaseMasterDataContainer() {
   const { catalog: requestedCatalog = 'theaters' } = useParams()
   const catalogKey = catalogs[requestedCatalog] ? requestedCatalog : 'theaters'
-
-  return <CatalogContainer key={catalogKey} catalogKey={catalogKey} />
+  return <CatalogContainer catalogKey={catalogKey} />
 }
 
 function CatalogContainer({ catalogKey }) {
@@ -16,52 +15,44 @@ function CatalogContainer({ catalogKey }) {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('all')
   const [page, setPage] = useState(1)
+  const [editor, setEditor] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [actionError, setActionError] = useState('')
   const catalog = catalogs[catalogKey]
 
-  function reload() {
-    setLoaded({ data: null, error: '', loading: true })
-    fetchMasterData()
-      .then(data => setLoaded({ data, error: '', loading: false }))
-      .catch(error => setLoaded({ data: null, error: error.message, loading: false }))
-  }
-
-  useEffect(() => {
-    fetchMasterData()
-      .then(data => setLoaded({ data, error: '', loading: false }))
-      .catch(error => setLoaded({ data: null, error: error.message, loading: false }))
-  }, [])
+  function reload(force = false) { setLoaded(current => ({ ...current, error: '', loading: true })); fetchMasterData({ force }).then(data => setLoaded({ data, error: '', loading: false })).catch(error => setLoaded({ data: null, error: error.message, loading: false })) }
+  useEffect(() => { reload() }, [])
+  useEffect(() => { setSearch(''); setStatus('all'); setPage(1); setActionError('') }, [catalogKey])
+  async function save(values) { setSaving(true); setActionError(''); try { const data = editor.row ? await updateMasterData(catalogKey, editor.row[catalog.id], values) : await createMasterData(catalogKey, values); setLoaded({ data, error: '', loading: false }); setEditor(null) } catch (error) { setActionError(error.message) } finally { setSaving(false) } }
+  async function remove() { setSaving(true); setActionError(''); try { const data = await deleteMasterData(catalogKey, deleting[catalog.id]); setLoaded({ data, error: '', loading: false }); setDeleting(null) } catch (error) { setActionError(error.message) } finally { setSaving(false) } }
 
   if (loaded.loading) return <section className="admin-empty"><Icon name="film" size={32} /><h1>Đang tải Master Data</h1><p>Đang truy vấn dữ liệu từ Supabase.</p></section>
-  if (!loaded.data) return <section className="admin-empty"><Icon name="info" size={32} /><h1>Chưa đọc được dữ liệu</h1><p>{loaded.error}</p><button className="secondary-action" onClick={reload}>Thử lại</button></section>
-
+  if (!loaded.data) return <section className="admin-empty"><Icon name="info" size={32} /><h1>Chưa đọc được dữ liệu</h1><p>{loaded.error}</p><button className="secondary-action" onClick={() => reload(true)}>Thử lại</button></section>
   const data = loaded.data
-  const activeCount = data.theaters.filter(row => row.isactive).length
-  const rows = data[catalogKey].filter(row => {
-    const text = catalog.columns.map(column => displayValue(catalogKey, column, row, data)).join(' ').toLocaleLowerCase('vi')
-    const matchesStatus = status === 'all' || (catalogKey === 'movies' ? String(row.status) === status : String(row.isactive) === status)
-    return text.includes(search.toLocaleLowerCase('vi').trim()) && matchesStatus
-  })
-  const pages = Math.max(1, Math.ceil(rows.length / 8))
-  const currentPage = Math.min(page, pages)
-  const visibleRows = rows.slice((currentPage - 1) * 8, currentPage * 8)
-  const statistics = [
-    ['Rạp chiếu', data.theaters.length, `${activeCount} rạp đang hoạt động`, 'film'],
-    ['Phòng chiếu', data.screens.length, `${data.seats.length} ghế đã khai báo`, 'grid'],
-    ['Phim trong danh mục', data.movies.length, `${data.movies.filter(row => row.status === 1).length} phim đang chiếu`, 'ticket'],
-    ['Thể loại phim', data.genres.length, 'Phân loại nội dung điện ảnh', 'layers'],
-  ]
-
+  const columns = catalog.columns
+  const rows = data[catalogKey].filter(row => { const text = columns.map(column => displayValue(catalogKey, column, row, data)).join(' ').toLocaleLowerCase('vi'); const matches = status === 'all' || (catalogKey === 'movies' ? String(row.status) === status : String(row.isactive) === status); return text.includes(search.toLocaleLowerCase('vi').trim()) && matches })
+  const pages = Math.max(1, Math.ceil(rows.length / 8)); const currentPage = Math.min(page, pages); const visibleRows = rows.slice((currentPage - 1) * 8, currentPage * 8)
+  const stats = [['Rạp chiếu', data.theaters.length, 'film'], ['Phòng chiếu', data.screens.length, 'grid'], ['Phim', data.movies.length, 'ticket'], ['Thể loại', data.genres.length, 'layers']]
   return <>
-    <div className="page-heading"><div><span className="section-eyebrow">DỮ LIỆU NỀN TẢNG</span><h1>Master Data<span className="heading-dot">.</span></h1><p>Mọi thông tin, một nơi quản lý.</p></div><span className="heading-tag"><span className="green-dot" />Không gian quản trị</span></div>
-    <div className="stat-grid">{statistics.map(([label, value, detail, icon]) => <div className="stat-card" key={label}><div className="stat-label">{label}<span className="stat-icon"><Icon name={icon} size={18} /></span></div><strong>{String(value).padStart(2, '0')}</strong><small>{detail}</small></div>)}</div>
-    <div className="local-banner"><Icon name="info" size={17} /><span><strong>Dữ liệu từ Supabase.</strong> Trang này đang đọc dữ liệu thực từ database. Chức năng thêm, sửa, xóa sẽ mở khi API ghi và phân quyền Admin sẵn sàng.</span><button className="secondary-action" onClick={reload}>Tải lại</button></div>
-    <section className="catalog-panel" aria-label="Danh mục Master Data">
-      <nav className="catalog-tabs" aria-label="Danh mục">{Object.entries(catalogs).map(([key, item]) => <NavLink key={key} to={`/dashboard/master-data/${key}`} className={key === catalogKey ? 'selected' : ''}>{item.title}<span>{data[key].length}</span></NavLink>)}</nav>
-      <div className="catalog-heading"><div><h2>{catalog.title}</h2><p>{catalog.description}</p></div></div>
-      <div className="catalog-toolbar"><div className="catalog-search"><Icon name="search" size={18} /><input aria-label={`Tìm ${catalog.singular}`} placeholder={`Tìm kiếm ${catalog.singular}…`} value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />{search && <button className="icon-button" aria-label="Xóa tìm kiếm" onClick={() => { setSearch(''); setPage(1) }}><Icon name="close" size={15} /></button>}</div>{(catalog.fields.some(field => field.key === 'isactive') || catalogKey === 'movies') && <select aria-label="Lọc trạng thái" value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}><option value="all">Tất cả trạng thái</option>{catalogKey === 'movies' ? <><option value="1">Đang chiếu</option><option value="2">Sắp chiếu</option><option value="0">Ngừng chiếu</option></> : <><option value="true">Hoạt động</option><option value="false">Tạm ngưng</option></>}</select>}<span className="result-count">{rows.length} kết quả</span></div>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label={`Bảng ${catalog.title}, có thể cuộn ngang`}><table className="catalog-table"><thead><tr><th>Mã</th>{catalog.columns.map(column => <th key={column}>{columnLabels[column]}</th>)}</tr></thead><tbody>{visibleRows.map(row => <tr key={row[catalog.id]}><td><span className="record-code">{catalog.code}-{String(row[catalog.id]).padStart(3, '0')}</span></td>{catalog.columns.map(column => <td key={column}>{column === 'isactive' ? <span className={`status-badge ${row.isactive ? 'live' : 'paused'}`}><i />{row.isactive ? 'Hoạt động' : 'Tạm ngưng'}</span> : column === 'status' ? <span className={`status-badge ${row.status === 1 ? 'live' : 'paused'}`}>{({ 1: 'Đang chiếu', 2: 'Sắp chiếu', 0: 'Ngừng chiếu' })[row.status]}</span> : column === catalog.name ? <div className="record-name"><span className={`record-avatar ${catalogKey === 'movies' ? 'movie-avatar' : ''}`}><Icon name={catalogKey === 'movies' ? 'film' : catalogKey === 'theaters' ? 'pin' : 'layers'} size={18} /></span><strong>{displayValue(catalogKey, column, row, data)}</strong></div> : <span className="table-text">{displayValue(catalogKey, column, row, data)}</span>}</td>)}</tr>)}</tbody></table>{!rows.length && <div className="table-empty"><Icon name="search" size={28} /><h3>Chưa có kết quả phù hợp</h3><p>Thử đổi bộ lọc hoặc tải lại dữ liệu.</p><button className="secondary-action" onClick={() => { setSearch(''); setStatus('all'); setPage(1) }}>Bỏ bộ lọc</button></div>}</div>
-      <div className="table-pagination"><span>{rows.length ? `${(currentPage - 1) * 8 + 1}–${Math.min(currentPage * 8, rows.length)}` : '0'} trên {rows.length} bản ghi</span><div><button aria-label="Trang trước" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>‹</button><span>{currentPage} / {pages}</span><button aria-label="Trang sau" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>›</button></div></div>
+    <div className="page-heading"><div><span className="section-eyebrow">DỮ LIỆU NỀN TẢNG</span><h1>Master Data<span className="heading-dot">.</span></h1><p>Thêm mới, bấm vào dòng để sửa, hoặc xóa bản ghi không còn được sử dụng.</p></div></div>
+    <div className="stat-grid">{stats.map(([label, value, icon]) => <div className="stat-card" key={label}><div className="stat-label">{label}<span className="stat-icon"><Icon name={icon} size={18} /></span></div><strong>{String(value).padStart(2, '0')}</strong><small>Dữ liệu hiện có trong hệ thống</small></div>)}</div>
+    <div className="local-banner"><Icon name="info" size={17} /><span><strong>Dữ liệu từ Supabase.</strong> Cache trình duyệt giúp chuyển danh mục nhanh hơn.</span><button className="secondary-action" onClick={() => reload(true)}>Tải lại</button></div>
+    <section className="catalog-panel"><nav className="catalog-tabs">{Object.entries(catalogs).map(([key, item]) => <NavLink key={key} to={`/dashboard/master-data/${key}`} className={key === catalogKey ? 'selected' : ''}>{item.title}<span>{data[key].length}</span></NavLink>)}<NavLink to="/dashboard/master-data/promotions">Khuyến mãi</NavLink><NavLink to="/dashboard/master-data/membership">Hạng hội viên</NavLink></nav>
+      <div className="catalog-heading"><div><h2>{catalog.title}</h2><p>{catalog.description}</p></div><button className="admin-primary" onClick={() => { setActionError(''); setEditor({ row: null }) }}><Icon name="plus" size={16} />Thêm mới</button></div>
+      <div className="catalog-toolbar"><div className="catalog-search"><Icon name="search" size={18} /><input placeholder={`Tìm kiếm ${catalog.singular}…`} value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></div>{(catalog.fields.some(field => field.key === 'isactive') || catalogKey === 'movies') && <select value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}><option value="all">Tất cả trạng thái</option>{catalogKey === 'movies' ? <><option value="1">Đang chiếu</option><option value="2">Sắp chiếu</option><option value="0">Ngừng chiếu</option></> : <><option value="true">Hoạt động</option><option value="false">Tạm ngưng</option></>}</select>}<span className="result-count">{rows.length} kết quả</span></div>
+      <div className="table-scroll"><table className="catalog-table"><thead><tr><th>Mã</th>{columns.map(column => <th key={column}>{columnLabels[column]}</th>)}<th className="actions-cell">Xóa</th></tr></thead><tbody>{visibleRows.map(row => <tr className="catalog-row" key={row[catalog.id]} onClick={() => { setActionError(''); setEditor({ row }) }}><td><span className="record-code">{catalog.code}-{String(row[catalog.id]).padStart(3, '0')}</span></td>{columns.map(column => <td key={column}>{cell(catalogKey, catalog, column, row, data)}</td>)}<td className="actions-cell"><button className="icon-button delete-button" onClick={event => { event.stopPropagation(); setActionError(''); setDeleting(row) }} aria-label={`Xóa ${catalog.singular}`}><Icon name="trash" size={16} /></button></td></tr>)}</tbody></table>{!rows.length && <div className="table-empty"><Icon name="search" size={28} /><h3>Chưa có kết quả phù hợp</h3></div>}</div>
+      <div className="table-pagination"><span>{rows.length ? `${(currentPage - 1) * 8 + 1}–${Math.min(currentPage * 8, rows.length)}` : '0'} trên {rows.length} bản ghi</span><div><button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>‹</button><span>{currentPage} / {pages}</span><button disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>›</button></div></div>
     </section>
-    <p className="catalog-footnote"><Icon name="layers" size={14} />Dữ liệu danh mục là nền tảng cho lịch chiếu, đặt vé và vận hành rạp.</p>
+    {editor && <CatalogDialog catalog={catalog} data={data} row={editor.row} saving={saving} error={actionError} onClose={() => { setEditor(null); setActionError('') }} onSave={save} />}
+    {deleting && <DeleteDialog catalog={catalog} row={deleting} saving={saving} error={actionError} onClose={() => { setDeleting(null); setActionError('') }} onDelete={remove} />}
   </>
 }
+
+function cell(catalogKey, catalog, column, row, data) { if (column === 'isactive') return <span className={`status-badge ${row.isactive ? 'live' : 'paused'}`}><i />{row.isactive ? 'Hoạt động' : 'Tạm ngưng'}</span>; if (column === 'status') return <span className={`status-badge ${row.status === 1 ? 'live' : 'paused'}`}>{({ 1: 'Đang chiếu', 2: 'Sắp chiếu', 0: 'Ngừng chiếu' })[row.status]}</span>; if (column === catalog.name) return <div className="record-name"><span className={`record-avatar ${catalogKey === 'movies' ? 'movie-avatar' : ''}`}><Icon name={catalogKey === 'movies' ? 'film' : catalogKey === 'theaters' ? 'pin' : 'layers'} size={18} /></span><strong>{displayValue(catalogKey, column, row, data)}</strong></div>; return <span className="table-text">{displayValue(catalogKey, column, row, data)}</span> }
+
+function CatalogDialog({ catalog, data, row, saving, error, onClose, onSave }) { const dialog = useRef(null); const [values, setValues] = useState(() => initialValues(catalog, row)); useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close() }, []); const update = (key, value) => setValues(current => ({ ...current, [key]: value })); return <dialog ref={dialog} className="catalog-dialog" onCancel={onClose}><form onSubmit={event => { event.preventDefault(); onSave(values) }}><header className="dialog-header"><div><span className="section-eyebrow">{row ? 'CẬP NHẬT' : 'THÊM MỚI'}</span><h2>{row ? `Sửa ${catalog.singular}` : `Thêm ${catalog.singular}`}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close" /></button></header><div className="dialog-fields">{catalog.fields.map(field => <FormField key={field.key} field={field} data={data} value={values[field.key]} onChange={value => update(field.key, value)} />)}{error && <p className="catalog-field-error" role="alert">{error}</p>}</div><footer className="dialog-footer"><button type="button" className="secondary-action" onClick={onClose}>Hủy</button><button className="admin-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button></footer></form></dialog> }
+
+function FormField({ field, data, value, onChange }) { const id = `master-${field.key}`; if (field.type === 'checkbox') return <label className="checkbox-field" htmlFor={id}><input id={id} type="checkbox" checked={Boolean(value)} onChange={event => onChange(event.target.checked)} />{field.label}</label>; if (field.type === 'multi') return <fieldset className="genre-checks"><legend className="field-label">{field.label}</legend>{data[field.source].map(item => <label key={item.genreid}><input type="checkbox" checked={value.includes(item.genreid)} onChange={event => onChange(event.target.checked ? [...value, item.genreid] : value.filter(itemId => itemId !== item.genreid))} />{item.genrename}</label>)}</fieldset>; if (field.type === 'relation') { const source = catalogs[field.source]; return <div className="catalog-field"><label htmlFor={id}>{field.label}<span> *</span></label><select id={id} required value={value ?? ''} onChange={event => onChange(Number(event.target.value))}><option value="">Chọn {field.label.toLowerCase()}</option>{data[field.source].map(item => <option key={item[source.id]} value={item[source.id]}>{item[source.name]}</option>)}</select></div> }; if (field.type === 'select') return <div className="catalog-field"><label htmlFor={id}>{field.label}<span> *</span></label><select id={id} required value={value} onChange={event => onChange(typeof field.options[0][0] === 'number' ? Number(event.target.value) : event.target.value)}>{field.options.map(([optionValue, label]) => <option key={optionValue} value={optionValue}>{label}</option>)}</select></div>; const Input = field.type === 'textarea' ? 'textarea' : 'input'; return <div className="catalog-field"><label htmlFor={id}>{field.label}{field.required !== false && <span> *</span>}</label><Input id={id} type={Input === 'input' ? field.type : undefined} required={field.required !== false} value={value ?? ''} min={field.min} max={field.max} step={field.step} maxLength={field.maxLength} onChange={event => onChange(field.type === 'number' && event.target.value !== '' ? Number(event.target.value) : event.target.value)} /></div> }
+function initialValues(catalog, row) { return Object.fromEntries(catalog.fields.map(field => [field.key, row?.[field.key] ?? (field.type === 'checkbox' ? true : field.type === 'multi' ? [] : field.type === 'select' ? field.options[0][0] : '')])) }
+function DeleteDialog({ catalog, row, saving, error, onClose, onDelete }) { const dialog = useRef(null); useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close() }, []); return <dialog ref={dialog} className="catalog-dialog delete-dialog" onCancel={onClose}><div className="delete-content"><span className="delete-symbol"><Icon name="trash" /></span><h2>Xóa {catalog.singular}?</h2><p>“{row[catalog.name]}” sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.</p>{error && <p className="admin-alert" role="alert">{error}</p>}</div><footer className="dialog-footer"><button className="secondary-action" onClick={onClose}>Hủy</button><button className="danger-action" disabled={saving} onClick={onDelete}>{saving ? 'Đang xóa…' : 'Xóa'}</button></footer></dialog> }

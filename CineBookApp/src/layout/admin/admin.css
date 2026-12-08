@@ -2,6 +2,7 @@
   --ink: #211e1b; --muted: #807766; --line: #e8dfc8; --cream: #fff8e4; --red: #b52a2b;
   min-height: 100svh; background: #f8f4e9; color: var(--ink); font-size: 14px;
 }
+.non-admin a[href^="/dashboard/master-data"], .non-admin .overview-editor-note { display: none; }
 .workspace-header {background:#1b1918;color:#fff1c3;border-bottom:3px solid #b52a2b}
 .header-inner {max-width:1540px;margin:auto;padding:23px 38px;display:flex;align-items:center;justify-content:space-between;gap:24px}
 .admin-brand {display:flex;align-items:center;gap:10px;font-size:25px;letter-spacing:2px;font-weight:850;color:#ffe7a5;text-decoration:none;flex-shrink:0}
