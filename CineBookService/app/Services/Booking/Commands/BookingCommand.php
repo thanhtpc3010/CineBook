@@ -52,8 +52,18 @@ class BookingCommand
 
             $seats = DB::table('seats as s')->join('seatcategories as c', 'c.categoryid', '=', 's.categoryid')
                 ->where('s.screenid', $showtime->screenid)->whereIn('s.seatid', $seatIds)
-                ->get(['s.seatid', 'c.basepricemultiplier'])->keyBy('seatid');
+                ->get(['s.seatid', 's.rowname', 's.seatnumber', 'c.categoryname', 'c.fixedprice'])->keyBy('seatid');
             abort_unless($seats->count() === count($seatIds), 422, 'Ghế không thuộc phòng của suất chiếu.');
+            foreach ($seats as $seat) {
+                if (mb_strtolower(trim($seat->categoryname), 'UTF-8') !== 'ghế đôi') {
+                    continue;
+                }
+                $number = (int) $seat->seatnumber;
+                $partner = $number % 2 ? $number + 1 : $number - 1;
+                $paired = $seats->contains(fn ($other) => $other->rowname === $seat->rowname && (int) $other->seatnumber === $partner
+                    && mb_strtolower(trim($other->categoryname), 'UTF-8') === 'ghế đôi');
+                abort_unless($paired, 422, 'Ghế đôi phải được chọn đủ hai vị trí liền nhau.');
+            }
             $slots = DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->whereIn('seatid', $seatIds)->get();
             foreach ($slots as $slot) {
                 abort_if($slot->status !== 'Available' && (! $booking || (int) $slot->bookingid !== (int) $booking->bookingid),
@@ -65,7 +75,11 @@ class BookingCommand
             $details = [];
             foreach ($seatIds as $seatId) {
                 $price = $oldPrices->has($seatId) ? BookingMoney::cents((string) $oldPrices[$seatId])
-                    : BookingMoney::seat((string) $showtime->ticketprice, (string) $seats[$seatId]->basepricemultiplier);
+                    : BookingMoney::cents((string) $seats[$seatId]->fixedprice);
+                if (! $oldPrices->has($seatId) && mb_strtolower(trim($seats[$seatId]->categoryname), 'UTF-8') === 'ghế đôi') {
+                    abort_if($price % 2 !== 0, 422, 'Giá ghế đôi không thể chia đều cho hai vị trí.');
+                    $price = intdiv($price, 2);
+                }
                 $total += $price;
                 $details[] = ['seatid' => $seatId, 'price' => BookingMoney::format($price)];
             }
@@ -108,6 +122,42 @@ class BookingCommand
         });
 
         return $this->query->booking($bookingCode, $userId);
+    }
+
+    public function confirm(string $code, int $userId): array
+    {
+        $booking = DB::table('bookings')->where('bookingcode', $code)->where('userid', $userId)->first();
+        abort_unless($booking, 404, 'Không tìm thấy đơn đặt vé.');
+        $this->locked((int) $booking->showtimeid, function (object $showtime) use ($booking, $userId): void {
+            DB::table('users')->where('userid', $userId)->lockForUpdate()->first();
+            $this->expireLocked($showtime);
+            $current = DB::table('bookings')->where('bookingid', $booking->bookingid)->lockForUpdate()->first();
+            if ($current->bookingstatus === 'Confirmed') {
+                if ($current->paymentstatus === 'Paid') {
+                    return;
+                }
+                abort_unless($current->paymentstatus === 'Pending', 409, 'Trạng thái thanh toán không hợp lệ.');
+                $seatIds = DB::table('bookingdetails')->where('bookingid', $current->bookingid)->pluck('seatid');
+                $soldCount = DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->where('bookingid', $current->bookingid)
+                    ->where('status', 'Sold')->whereIn('seatid', $seatIds)->count();
+                abort_if($seatIds->isEmpty() || $soldCount !== $seatIds->count(), 409, 'Ghế không còn thuộc đơn đặt vé.');
+                DB::table('bookings')->where('bookingid', $current->bookingid)->update(['paymentstatus' => 'Paid', 'paidat' => now()->toIso8601String()]);
+                return;
+            }
+            abort_unless($current->bookingstatus === 'Held' && $current->paymentstatus === 'Pending'
+                && CarbonImmutable::parse($current->expiresat)->isAfter(now())
+                && CarbonImmutable::parse($showtime->starttime, BookingQuery::TIMEZONE)->isAfter(now()), 409, 'Đơn giữ chỗ đã hết hạn hoặc không thể xác nhận.');
+            $seatIds = DB::table('bookingdetails')->where('bookingid', $current->bookingid)->pluck('seatid');
+            abort_if($seatIds->isEmpty(), 409, 'Đơn không có ghế để xác nhận.');
+            $heldCount = DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->where('bookingid', $current->bookingid)
+                ->where('status', 'Held')->whereIn('seatid', $seatIds)->count();
+            abort_unless($heldCount === $seatIds->count(), 409, 'Ghế không còn được giữ đầy đủ.');
+            DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->where('bookingid', $current->bookingid)
+                ->where('status', 'Held')->whereIn('seatid', $seatIds)->update(['status' => 'Sold', 'holdexpiresat' => null]);
+            DB::table('bookings')->where('bookingid', $current->bookingid)->update(['bookingstatus' => 'Confirmed', 'paymentstatus' => 'Paid', 'paidat' => now()->toIso8601String()]);
+        });
+
+        return $this->query->booking($code, $userId);
     }
 
     public function cancel(string $code, int $userId): array

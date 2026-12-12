@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
+import { useAuth } from '../../auth/auth.context'
+import FnbAdmin from './fnb-admin.component'
 import { fetchFnbMenu } from '../../core/services/fnb.service'
 import './fnb.css'
 
 const price = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(value)
 export default function FnbContainer() {
+  const { user } = useAuth()
+  return user?.isAdmin ? <FnbAdmin /> : <FnbMenu />
+}
+
+function FnbMenu() {
   const [menu, setMenu] = useState(null); const [error, setError] = useState(''); const [attempt, setAttempt] = useState(0)
   useEffect(() => { let active = true; fetchFnbMenu().then(data => { if (active) { setMenu(data); setError('') } }).catch(failure => { if (active) setError(failure.message) }); return () => { active = false } }, [attempt])
   if (!menu) return <section className="admin-empty"><Icon name={error ? 'info' : 'food'} size={32} /><h1>{error ? 'Chưa tải được thực đơn' : 'Đang tải thực đơn…'}</h1>{error && <><p>{error}</p><button className="secondary-action" onClick={() => { setError(''); setAttempt(value => value + 1) }}>Thử lại</button></>}</section>

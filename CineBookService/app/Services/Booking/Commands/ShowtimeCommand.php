@@ -23,12 +23,14 @@ class ShowtimeCommand
             abort_unless($start->isAfter(now()), 422, 'Suất chiếu phải bắt đầu trong tương lai.');
             abort_if($movie->releasedate > $start->toDateString(), 422, 'Suất chiếu phải sau ngày khởi chiếu.');
             abort_if(DB::table('showtimes')->where('screenid', $screen->screenid)
-                ->where('starttime', '<', $end->toDateTimeString())->where('endtime', '>', $start->toDateTimeString())->exists(),
-                409, 'Phòng đã có suất chiếu trùng thời gian.');
+                ->where('starttime', '<', $end->addMinutes(15)->toDateTimeString())->where('endtime', '>', $start->subMinutes(15)->toDateTimeString())->exists(),
+                409, 'Phòng đã có suất chiếu trùng giờ hoặc chưa đủ 15 phút giữa các suất.');
             abort_unless(DB::table('seats')->where('screenid', $screen->screenid)->exists(), 422, 'Hãy cấu hình ghế trước khi tạo suất.');
+            $startingPrice = DB::table('seats')->join('seatcategories', 'seatcategories.categoryid', '=', 'seats.categoryid')->where('seats.screenid', $screen->screenid)->min('seatcategories.fixedprice');
+            abort_unless($startingPrice !== null, 422, 'Hãy cấu hình giá hạng ghế trước khi tạo suất.');
             $id = DB::table('showtimes')->insertGetId([
                 'movieid' => $movie->movieid, 'screenid' => $screen->screenid, 'starttime' => $start->toDateTimeString(),
-                'endtime' => $end->toDateTimeString(), 'ticketprice' => $data['ticketPrice'],
+                'endtime' => $end->toDateTimeString(), 'ticketprice' => $startingPrice,
             ], 'showtimeid');
             $seats = DB::table('seats')->where('screenid', $screen->screenid)->orderBy('seatid')->pluck('seatid');
             DB::table('showtimeseats')->insert($seats->map(fn (int $seatId): array => [

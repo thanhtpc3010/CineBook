@@ -126,10 +126,12 @@ export default function BookingContainer() {
     try {
       const data = action.type === 'cancel'
         ? await bookingService.cancel(action.code)
-        : await bookingService.hold(action.data, action.code, action.key)
+        : action.type === 'confirm' ? await bookingService.confirm(action.code) : await bookingService.hold(action.data, action.code, action.key)
       acceptHold(data)
       setPending(null); pendingRef.current = false
-      if (data.bookingStatus !== 'Held' && action.type !== 'cancel') setError('Thời gian giữ ghế đã hết. Vui lòng chọn lại.')
+      if (action.type === 'confirm' && data.bookingStatus === 'Confirmed') navigate('/dashboard/my-tickets')
+      else if (data.bookingStatus !== 'Held' && action.type !== 'cancel') setError('Thời gian giữ ghế đã hết. Vui lòng chọn lại.')
+      else if (action.advanceTo && data.bookingStatus === 'Held') navigate('/dashboard/bookings/' + action.advanceTo)
       return true
     } catch (failure) {
       setError(failure.message)
@@ -146,7 +148,9 @@ export default function BookingContainer() {
   }
 
   async function changeChoice(key, value) {
-    if (locked || choice[key] === value) return
+    if (locked) return
+    const next = { movieId: 'theater', theaterId: 'showtime', showtimeId: 'seats' }[key]
+    if (choice[key] === value) { navigate('/dashboard/bookings/' + next); return }
     if (hold && seconds > 0) {
       if (!window.confirm('Đổi lựa chọn sẽ hủy các ghế đang giữ. Bạn muốn tiếp tục?')) return
       if (!await runAction({ type: 'cancel', code: hold.bookingCode })) return
@@ -155,18 +159,27 @@ export default function BookingContainer() {
     setChoice(previous => key === 'movieId' ? { ...emptyChoice, movieId: value }
       : key === 'theaterId' ? { ...previous, theaterId: value, showtimeId: null }
         : { ...previous, showtimeId: value })
+    navigate('/dashboard/bookings/' + next)
   }
 
   async function updateSeats(seatId) {
     if (locked || !user) return
     if (hold && seconds <= 0) { setHold(null); setError('Đã hết 10 phút giữ ghế. Vui lòng chọn ghế lại.'); return }
     const selectedIds = activeHold?.seats.map(item => item.id) || []
-    const seatIds = selectedIds.includes(seatId) ? selectedIds.filter(id => id !== seatId) : [...selectedIds, seatId]
+    const seat = seats?.seats?.find(item => item.id === seatId)
+    let group = [seatId]
+    if (seat?.category?.trim().toLocaleLowerCase('vi') === 'ghế đôi') {
+      const partnerNumber = seat.number % 2 ? seat.number + 1 : seat.number - 1
+      const partner = seats.seats.find(item => item.row === seat.row && item.number === partnerNumber && item.category?.trim().toLocaleLowerCase('vi') === 'ghế đôi')
+      if (!partner || (partner.status !== 'Available' && !selectedIds.includes(partner.id))) { setError('Ghế đôi bên cạnh không còn trống. Vui lòng chọn cặp khác.'); return }
+      group = [seatId, partner.id]
+    }
+    const seatIds = selectedIds.includes(seatId) ? selectedIds.filter(id => !group.includes(id)) : [...new Set([...selectedIds, ...group])]
     if (!seatIds.length && activeHold) {
       await runAction({ type: 'cancel', code: activeHold.bookingCode })
       return
     }
-    await runAction({ type: 'hold', key: crypto.randomUUID(), code: activeHold?.bookingCode,
+    await runAction({ type: 'hold', key: crypto.randomUUID(), code: activeHold?.bookingCode, advanceTo: selectedIds.includes(seatId) ? null : 'fnb',
       data: { showtimeId: choice.showtimeId, seatIds, fnbItems: activeHold?.fnbItems.map(({ type, itemId, quantity }) => ({ type, itemId, quantity })) || [] } })
   }
 
@@ -198,6 +211,7 @@ export default function BookingContainer() {
       fnbItems={fnbItems} menuError={menuError} selectedMovie={selectedMovie} selectedTheater={selectedTheater}
       selectedShowtime={selectedShowtime} currency={currency} locked={locked} user={user} countdown={formatCountdown(seconds)}
       onChoice={changeChoice} onSeat={updateSeats} onFnb={updateFnb}
+      onConfirm={() => { if (activeHold) runAction({ type: 'confirm', code: activeHold.bookingCode }) }}
       onStep={index => { if (index <= currentIndex) move(index) }}
       onNext={() => move(currentIndex + 1)} onPrevious={() => move(currentIndex - 1)} />
     {busy && <p className="booking-saving" role="status">Đang xác nhận lựa chọn với rạp…</p>}

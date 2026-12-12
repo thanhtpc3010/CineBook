@@ -26,7 +26,8 @@ CREATE TABLE screens (
 CREATE TABLE seatcategories (
     categoryid SERIAL PRIMARY KEY,
     categoryname VARCHAR(50) NOT NULL,
-    basepricemultiplier NUMERIC(3,2) DEFAULT 1.0
+    basepricemultiplier NUMERIC(3,2) DEFAULT 1.0,
+    fixedprice NUMERIC(12,2) NOT NULL CHECK (fixedprice > 0)
 );
 
 CREATE TABLE seats (

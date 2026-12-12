@@ -47,9 +47,9 @@ class BookingQuery
                 $join->on('ss.seatid', '=', 's.seatid')->where('ss.showtimeid', '=', $showtimeId);
             })->leftJoin('bookings as b', 'b.bookingid', '=', 'ss.bookingid')
             ->where('s.screenid', $showtime['screenId'])->orderBy('s.rowname')->orderBy('s.seatnumber')
-            ->get(['s.seatid', 's.rowname', 's.seatnumber', 'c.categoryname', 'c.basepricemultiplier',
+            ->get(['s.seatid', 's.rowname', 's.seatnumber', 'c.categoryname', 'c.fixedprice',
                 'ss.status', 'ss.holdexpiresat', 'b.userid', 'b.paymentstatus', 'b.bookingstatus'])
-            ->map(function (object $seat) use ($showtime, $userId, $now): array {
+            ->map(function (object $seat) use ($userId, $now): array {
                 $status = $seat->status ?? 'Available';
                 if ($status === 'Held' && $seat->paymentstatus === 'Pending' && $seat->bookingstatus === 'Held'
                     && CarbonImmutable::parse($seat->holdexpiresat)->lessThanOrEqualTo($now)) {
@@ -60,7 +60,7 @@ class BookingQuery
                     'id' => (int) $seat->seatid, 'row' => $seat->rowname,
                     'number' => (int) $seat->seatnumber, 'label' => $seat->rowname.$seat->seatnumber,
                     'category' => $seat->categoryname,
-                    'price' => BookingMoney::format(BookingMoney::seat($showtime['ticketPrice'], (string) $seat->basepricemultiplier)),
+                    'price' => BookingMoney::format(BookingMoney::cents((string) $seat->fixedprice)),
                     'status' => $status, 'isMine' => $status === 'Held' && $userId !== null && (int) $seat->userid === $userId,
                 ];
             })->all();
@@ -76,6 +76,33 @@ class BookingQuery
             ->orderByDesc('bookingid')->first(['bookingcode']);
 
         return $booking ? $this->booking($booking->bookingcode, $userId) : null;
+    }
+
+    public function userBookings(int $userId): array
+    {
+        $bookings = DB::table('bookings as b')->join('showtimes as s', 's.showtimeid', '=', 'b.showtimeid')
+            ->join('movies as m', 'm.movieid', '=', 's.movieid')->join('screens as sc', 'sc.screenid', '=', 's.screenid')
+            ->join('theaters as t', 't.theaterid', '=', 'sc.theaterid')->where('b.userid', $userId)
+            ->where(function (Builder $query): void {
+                $query->where('b.bookingstatus', 'Confirmed')->orWhere(function (Builder $held): void {
+                    $held->where('b.bookingstatus', 'Held')->where('b.paymentstatus', 'Pending')
+                        ->where('b.expiresat', '>', now()->toIso8601String())
+                        ->where('s.starttime', '>', now(self::TIMEZONE)->toDateTimeString());
+                });
+            })->orderByDesc('b.bookingid')
+            ->get(['b.bookingid', 'b.bookingcode', 'b.bookingstatus', 'b.expiresat', 'b.totalamount', 'b.paymentstatus', 's.starttime', 'm.title', 't.theatername', 'sc.screenname']);
+        $seats = DB::table('bookingdetails as d')->join('seats as s', 's.seatid', '=', 'd.seatid')
+            ->whereIn('d.bookingid', $bookings->pluck('bookingid'))->orderBy('s.rowname')->orderBy('s.seatnumber')
+            ->get(['d.bookingid', 's.rowname', 's.seatnumber'])->groupBy('bookingid');
+
+        return $bookings->map(fn (object $booking): array => [
+            'bookingCode' => $booking->bookingcode, 'totalAmount' => (string) $booking->totalamount,
+            'bookingStatus' => $booking->bookingstatus, 'paymentStatus' => $booking->paymentstatus, 'movieTitle' => $booking->title,
+            'expiresAt' => $booking->expiresat ? CarbonImmutable::parse($booking->expiresat)->toIso8601String() : null,
+            'theaterName' => $booking->theatername, 'screenName' => $booking->screenname,
+            'startsAt' => CarbonImmutable::parse($booking->starttime, self::TIMEZONE)->toIso8601String(),
+            'seats' => $seats->get($booking->bookingid, collect())->map(fn (object $seat): string => $seat->rowname.$seat->seatnumber)->all(),
+        ])->all();
     }
 
     public function booking(string $code, int $userId): array
@@ -109,7 +136,8 @@ class BookingQuery
             ->join('screens as sc', 'sc.screenid', '=', 's.screenid')
             ->join('theaters as t', 't.theaterid', '=', 'sc.theaterid')->join('cities as c', 'c.cityid', '=', 't.cityid')
             ->where('t.isactive', true)->where('c.isactive', true)->where('m.status', '<>', 0)
-            ->select(['s.*', 'm.title', 'sc.screenname', 'sc.experience', 't.theaterid', 't.theatername', 'c.cityname']);
+            ->select(['s.*', 'm.title', 'sc.screenname', 'sc.experience', 't.theaterid', 't.theatername', 'c.cityname'])
+            ->selectSub(DB::table('seats as start_seat')->join('seatcategories as start_category', 'start_category.categoryid', '=', 'start_seat.categoryid')->whereColumn('start_seat.screenid', 's.screenid')->selectRaw('MIN(start_category.fixedprice)'), 'starting_price');
     }
 
     private function showtimeData(object $row): array
@@ -120,6 +148,6 @@ class BookingQuery
             'theaterName' => $row->theatername, 'city' => $row->cityname,
             'startsAt' => CarbonImmutable::parse($row->starttime, self::TIMEZONE)->toIso8601String(),
             'endsAt' => CarbonImmutable::parse($row->endtime, self::TIMEZONE)->toIso8601String(),
-            'ticketPrice' => (string) $row->ticketprice];
+            'ticketPrice' => $row->starting_price !== null ? (string) $row->starting_price : null];
     }
 }

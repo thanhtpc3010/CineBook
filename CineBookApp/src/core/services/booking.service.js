@@ -33,5 +33,7 @@ export const bookingService = {
   get: (code, signal) => request('/bookings/' + encodeURIComponent(code), { signal }),
   hold: (data, code, key) => request('/bookings' + (code ? '/' + encodeURIComponent(code) : ''), { method: code ? 'PUT' : 'POST', data, key }),
   cancel: code => request('/bookings/' + encodeURIComponent(code) + '/cancel', { method: 'POST' }),
+  confirm: code => request('/bookings/' + encodeURIComponent(code) + '/confirm', { method: 'POST' }),
+  confirmed: signal => request('/bookings', { signal }),
   createShowtime: data => request('/showtimes', { method: 'POST', data }),
 }

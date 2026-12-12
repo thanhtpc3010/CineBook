@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import { catalogs } from '../../core/models/master-data'
 import { ensureCsrfToken } from '../../core/services/auth.service'
+import { invalidatePublicCache } from '../../core/services/public-cache'
 import { vietnamDate } from '../../core/services/movie-schedule'
 
 const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
@@ -11,6 +12,7 @@ async function request(path = '', method = 'GET', values) {
   const response = await fetch(`${base}/promotions${path}`, { method, credentials: 'include', headers: { Accept: 'application/json', ...(token ? { 'X-CSRF-TOKEN': token } : {}), ...(values ? { 'Content-Type': 'application/json' } : {}) }, ...(values ? { body: JSON.stringify(values) } : {}) })
   const payload = await response.json().catch(() => null)
   if (!response.ok) throw new Error(payload?.errors ? Object.values(payload.errors).flat().join(' ') : payload?.message || 'Không thể xử lý yêu cầu.')
+  if (method !== 'GET') invalidatePublicCache('/promotions/active')
   return payload.data
 }
 function promotionStatus(row) { const today = vietnamDate(); return !row.is_active ? 'Đã ngừng' : today < row.starts_on ? 'Sắp diễn ra' : today > row.ends_on ? 'Hết hạn' : 'Đang diễn ra' }

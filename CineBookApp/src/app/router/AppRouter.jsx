@@ -10,6 +10,7 @@ import PromotionsContainer from '../../containers/promotions/promotions.containe
 import MembershipContainer from '../../containers/membership/membership.container'
 import FnbContainer from '../../containers/fnb/fnb.container'
 import ShowtimesContainer from '../../containers/showtimes/showtimes.container'
+import MyTicketsContainer from '../../containers/booking/my-tickets.container'
 function GuestRoute({ mode }) {
   const { user, checking } = useAuth()
   const location = useLocation()
@@ -40,6 +41,7 @@ export default function AppRouter() {
       <Route path="fnb" element={<FnbContainer />} />
       <Route path="bookings" element={<Navigate to="movie" replace />} />
       <Route path="bookings/:step" element={<BookingContainer />} />
+      <Route path="my-tickets" element={<MyTicketsContainer />} />
       <Route path=":module" element={<DashboardContainer />} />
     </Route>
     <Route path="*" element={<Navigate to="/dashboard" replace />} />

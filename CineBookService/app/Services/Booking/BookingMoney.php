@@ -16,16 +16,6 @@ class BookingMoney
         return ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
     }
 
-    public static function seat(string $base, string $multiplier): int
-    {
-        $factor = self::cents($multiplier);
-        if ($factor < 1 || $factor > 999) {
-            throw ValidationException::withMessages(['price' => 'Hệ số giá ghế chưa hợp lệ.']);
-        }
-
-        return intdiv(self::cents($base) * $factor + 5000, 10000) * 100;
-    }
-
     public static function format(int $cents): string
     {
         return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);

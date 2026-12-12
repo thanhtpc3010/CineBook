@@ -1,11 +1,13 @@
 import { catalogs } from '../models/master-data.js'
 import { ensureCsrfToken } from './auth.service.js'
+import { invalidatePublicCache } from './public-cache.js'
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
-const cacheKey = 'cinebook:master-data:v1'
+const cacheKey = 'cinebook:master-data:v2'
 const cacheLifetimeMs = 5 * 60 * 1000
 let memoryCache = null
 let requestInFlight = null
+let cacheVersion = 0
 
 function isValidPayload(data) {
   return Object.keys(catalogs).every(key => Array.isArray(data?.[key]))
@@ -34,6 +36,8 @@ function writeCache(data) {
 }
 
 export function clearMasterDataCache() {
+  cacheVersion += 1
+  requestInFlight = null
   memoryCache = null
   if (typeof localStorage !== 'undefined') localStorage.removeItem(cacheKey)
 }
@@ -42,11 +46,12 @@ export function fetchMasterData({ force = false } = {}) {
   const cached = force ? null : readCache()
   if (cached) return Promise.resolve(cached)
   if (requestInFlight) return requestInFlight
-  requestInFlight = requestMasterData().finally(() => { requestInFlight = null })
-  return requestInFlight
+  const request = requestMasterData(cacheVersion).finally(() => { if (requestInFlight === request) requestInFlight = null })
+  requestInFlight = request
+  return request
 }
 
-async function requestMasterData() {
+async function requestMasterData(version) {
   let response
   try {
     response = await fetch(`${apiBaseUrl}/master-data`, {
@@ -67,7 +72,7 @@ async function requestMasterData() {
     }
   }
 
-  writeCache(payload.data)
+  if (version === cacheVersion) writeCache(payload.data)
   return payload.data
 }
 
@@ -88,7 +93,10 @@ async function writeMasterData(method, path, body) {
     const messages = payload?.errors ? Object.values(payload.errors).flat().join(' ') : ''
     throw new Error(messages || payload?.message || 'Không thể lưu thay đổi.')
   }
+  cacheVersion += 1
+  requestInFlight = null
   writeCache(payload.data)
+  invalidatePublicCache('/movies')
   return payload.data
 }
 

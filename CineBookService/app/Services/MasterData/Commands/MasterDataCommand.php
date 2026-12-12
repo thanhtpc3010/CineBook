@@ -12,7 +12,7 @@ class MasterDataCommand
         'cities' => ['table' => 'cities', 'id' => 'cityid', 'fields' => ['cityname', 'isactive']],
         'theaters' => ['table' => 'theaters', 'id' => 'theaterid', 'fields' => ['theatername', 'cityid', 'address', 'isactive']],
         'screens' => ['table' => 'screens', 'id' => 'screenid', 'fields' => ['screenname', 'theaterid', 'totalseats', 'experience']],
-        'seatcategories' => ['table' => 'seatcategories', 'id' => 'categoryid', 'fields' => ['categoryname', 'basepricemultiplier']],
+        'seatcategories' => ['table' => 'seatcategories', 'id' => 'categoryid', 'fields' => ['categoryname', 'basepricemultiplier', 'fixedprice']],
         'seats' => ['table' => 'seats', 'id' => 'seatid', 'fields' => ['screenid', 'categoryid', 'rowname', 'seatnumber']],
         'genres' => ['table' => 'genres', 'id' => 'genreid', 'fields' => ['genrename', 'description']],
         'movies' => ['table' => 'movies', 'id' => 'movieid', 'fields' => ['title', 'synopsis', 'durationminutes', 'releasedate', 'language', 'director', 'castcrew', 'posterurl', 'trailerurl', 'status']],

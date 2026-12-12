@@ -26,8 +26,8 @@ function renderStage(props) {
 function StageHeader({ number, title, children }) {
   return <header className="booking-stage-heading"><span>BƯỚC {number} / 6</span><h2>{title}</h2><p>{children}</p></header>
 }
-function Footer({ currentIndex, canProceed, onNext, onPrevious, locked, final = false }) {
-  return <footer className="booking-actions"><button className="booking-back" type="button" onClick={onPrevious} disabled={locked || !currentIndex}>Quay lại</button><button className="booking-next" type="button" onClick={onNext} disabled={locked || !canProceed || final}>{final ? 'Thanh toán chưa mở' : 'Tiếp tục'} <Icon name="arrow" size={16} /></button></footer>
+function Footer({ currentIndex, canProceed, onNext, onPrevious, onConfirm, locked, final = false }) {
+  return <footer className="booking-actions"><button className="booking-back" type="button" onClick={onPrevious} disabled={locked || !currentIndex}>Quay lại</button>{final && <button className="booking-next" type="button" onClick={onConfirm} disabled={locked || !canProceed}>Xác nhận thanh toán <Icon name="arrow" size={16} /></button>}</footer>
 }
 function MovieStep(props) {
   const { movies, choice, onChoice, locked } = props
@@ -45,7 +45,7 @@ function TheaterStep(props) {
 function ShowtimeStep(props) {
   const { showtimes, choice, onChoice, locked, currency } = props
   const available = showtimes.filter(item => item.movieId === choice.movieId && item.theaterId === choice.theaterId)
-  return <><StageHeader number={3} title="Chọn ngày và suất chiếu">Mỗi suất có sơ đồ giữ ghế riêng. Giờ chiếu hiển thị theo giờ Việt Nam.</StageHeader><div className="showtime-grid">{available.map(item => <button disabled={locked} key={item.id} type="button" className={choice.showtimeId === item.id ? 'selected' : ''} onClick={() => onChoice('showtimeId', item.id)}><small>{dateLabel(item.startsAt)}</small><strong>{timeLabel(item.startsAt)}</strong><small>{item.screenName} · {item.experience}</small><small>Từ {currency(item.ticketPrice)}</small></button>)}</div>
+  return <><StageHeader number={3} title="Chọn ngày và suất chiếu">Mỗi suất có sơ đồ giữ ghế riêng. Giờ chiếu hiển thị theo giờ Việt Nam.</StageHeader><div className="showtime-grid">{available.map(item => <button disabled={locked} key={item.id} type="button" className={choice.showtimeId === item.id ? 'selected' : ''} onClick={() => onChoice('showtimeId', item.id)}><small>{dateLabel(item.startsAt)}</small><strong>{timeLabel(item.startsAt)}</strong><small>{item.screenName} · {item.experience}</small><small>{item.ticketPrice !== null ? `Từ ${currency(item.ticketPrice)}` : 'Chưa có giá ghế'}</small></button>)}</div>
     {!available.length && <p>Chưa có suất chiếu phù hợp.</p>}<Footer {...props} canProceed={available.some(item => item.id === choice.showtimeId)} /></>
 }
 function SeatsStep(props) {
@@ -53,17 +53,29 @@ function SeatsStep(props) {
   const selected = hold?.seats.map(item => item.id) || []
   const rows = seats ? [...new Set(seats.map(item => item.row))] : []
   const returnTo = '/dashboard/bookings/seats?movieId=' + choice.movieId + '&theaterId=' + choice.theaterId + '&showtimeId=' + choice.showtimeId
-  return <><StageHeader number={4} title="Chọn ghế của bạn">Ghế được giữ ngay khi rạp xác nhận, tối đa 10 phút từ lần chọn đầu tiên.</StageHeader>
+  return <><StageHeader number={4} title="Chọn ghế của bạn">Chọn ghế để giữ chỗ và chuyển sang chọn bỏng nước. Bạn có thể quay lại để chọn thêm ghế.</StageHeader>
     {!user && <p className="booking-message"><Link to={'/login?returnTo=' + encodeURIComponent(returnTo)}>Đăng nhập để chọn và giữ ghế</Link></p>}
     <div className="screen">MÀN HÌNH</div><div className="seat-map live-seat-map" aria-label="Sơ đồ ghế theo suất chiếu">
       {!seats && <p role="status">Đang tải sơ đồ ghế…</p>}{seats?.length === 0 && <p>Phòng chưa có ghế mở bán.</p>}
-      {rows.map(row => <div className="seat-row" key={row}><strong>{row}</strong>{seats.filter(item => item.row === row).map(seat => {
-        const own = selected.includes(seat.id)
-        const unavailable = seat.status !== 'Available' && !own
-        const price = hold?.seats.find(item => item.id === seat.id)?.price ?? seat.price
-        return <button type="button" key={seat.id} className={'seat ' + (own ? 'selected ' : '') + (unavailable ? seat.status === 'Held' ? 'held' : 'unavailable' : '')} disabled={locked || !user || unavailable} onClick={() => onSeat(seat.id)} aria-pressed={own} aria-label={seat.label + ', ' + seat.category + ', ' + currency(price) + ', ' + (own ? 'bạn đang giữ' : seat.status === 'Held' ? 'đang được giữ' : seat.status === 'Sold' ? 'đã bán' : 'còn trống')} title={seat.category + ' · ' + currency(price)}>{seat.label}</button>
-      })}</div>)}</div>
-    <div className="seat-legend"><span><i className="available" />Trống</span><span><i className="chosen" />Bạn giữ</span><span><i className="held" />Đang giữ</span><span><i className="taken" />Đã bán</span></div>
+      {rows.map(row => {
+        const rowSeats = seats.filter(item => item.row === row)
+        return <div className="seat-row" key={row}><strong>{row}</strong>{rowSeats.map(seat => {
+          const category = seat.category?.trim().toLocaleLowerCase('vi')
+          const isDouble = category === 'ghế đôi'
+          const partnerNumber = seat.number % 2 ? seat.number + 1 : seat.number - 1
+          const partner = isDouble && rowSeats.find(item => item.number === partnerNumber && item.category?.trim().toLocaleLowerCase('vi') === 'ghế đôi')
+          if (isDouble && partner && seat.number % 2 === 0) return null
+          const group = partner ? [seat, partner] : [seat]
+          const own = group.every(item => selected.includes(item.id))
+          const unavailable = (isDouble && !partner) || group.some(item => item.status !== 'Available' && !selected.includes(item.id))
+          const isHeld = group.some(item => item.status === 'Held' && !selected.includes(item.id))
+          const price = isDouble ? seat.price : (hold?.seats.find(item => item.id === seat.id)?.price ?? seat.price)
+          const label = group.map(item => item.label).join(' – ')
+          const status = own ? 'bạn đang giữ' : unavailable ? (isHeld ? 'đang được giữ' : 'không còn trống') : 'còn trống'
+          return <button type="button" key={seat.id} className={'seat ' + (isDouble ? 'seat-double ' : category === 'vip' ? 'seat-vip ' : '') + (own ? 'selected ' : '') + (unavailable ? isHeld ? 'held' : 'unavailable' : '')} disabled={locked || !user || unavailable} onClick={() => onSeat(seat.id)} aria-pressed={own} aria-label={label + ', ' + seat.category + ', ' + currency(price) + ', ' + status} title={seat.category + ' · ' + currency(price)}>{label}</button>
+        })}</div>
+      })}</div>
+    <div className="seat-legend"><span><i className="available" />Standard</span><span><i className="vip" />VIP</span><span><i className="double" />Ghế đôi</span><span><i className="chosen" />Bạn giữ</span><span><i className="held" />Đang giữ</span><span><i className="taken" />Đã bán</span><span>Giá ghế đôi tính cho cả cặp.</span></div>
     <Footer {...props} canProceed={selected.length > 0} /></>
 }
 function FnbStep(props) {
@@ -73,13 +85,14 @@ function FnbStep(props) {
       const selected = hold?.fnbItems.find(row => row.type === item.type && row.itemId === item.id)
       const quantity = selected?.quantity || 0
       return <article key={item.type + item.id}><div><strong>{item.name}</strong><b>{currency(selected?.unitPrice ?? item.price)}</b></div><div className="quantity-control"><button aria-label={'Bớt ' + item.name} type="button" onClick={() => onFnb(item, quantity - 1)} disabled={locked || !quantity}>−</button><output>{quantity}</output><button aria-label={'Thêm ' + item.name} type="button" onClick={() => onFnb(item, quantity + 1)} disabled={locked || quantity >= 20}>+</button></div></article>
-    })}</div>{!fnbItems.length && !menuError && <p>Chưa có thực đơn bỏng nước.</p>}<Footer {...props} canProceed={Boolean(hold)} /></>
+    })}</div>{!fnbItems.length && !menuError && <p>Chưa có thực đơn bỏng nước.</p>}<div className="booking-fnb-choice"><button type="button" className="secondary-action" disabled={locked || !hold} onClick={props.onNext}>{hold?.fnbItems.length ? 'Hoàn tất chọn món' : 'Không chọn bỏng nước'}</button></div><Footer {...props} /></>
 }
 function ReviewStep(props) {
   const { hold, selectedMovie, selectedTheater, selectedShowtime, countdown } = props
   return <><StageHeader number={6} title="Kiểm tra đơn giữ chỗ">Các ghế của bạn đang được giữ riêng cho suất chiếu đã chọn.</StageHeader>
-    <div className="review-notice"><Icon name="info" size={18} /><span><strong>Còn {countdown} để hoàn tất.</strong> Thanh toán trực tuyến hiện chưa mở. Đơn chưa phải vé hợp lệ; ghế sẽ tự nhả khi hết thời gian.</span></div>
-    <dl className="review-details"><div><dt>Mã giữ chỗ</dt><dd>{hold?.bookingCode}</dd></div><div><dt>Phim</dt><dd>{selectedMovie?.title}</dd></div><div><dt>Rạp / phòng</dt><dd>{selectedTheater?.name} · {selectedShowtime?.screenName}</dd></div><div><dt>Suất chiếu</dt><dd>{selectedShowtime && dateLabel(selectedShowtime.startsAt) + ' · ' + timeLabel(selectedShowtime.startsAt)}</dd></div></dl><Footer {...props} final /></>
+    <div className="review-notice"><Icon name="info" size={18} /><span><strong>Còn {countdown} để hoàn tất.</strong> Xác nhận sẽ khóa ghế và đánh dấu đã thanh toán. Đây là thanh toán giả lập, không thu tiền thực tế.</span></div>
+    <dl className="review-details"><div><dt>Mã giữ chỗ</dt><dd>{hold?.bookingCode}</dd></div><div><dt>Phim</dt><dd>{selectedMovie?.title}</dd></div><div><dt>Rạp / phòng</dt><dd>{selectedTheater?.name} · {selectedShowtime?.screenName}</dd></div><div><dt>Suất chiếu</dt><dd>{selectedShowtime && dateLabel(selectedShowtime.startsAt) + ' · ' + timeLabel(selectedShowtime.startsAt)}</dd></div></dl>
+    <Footer {...props} canProceed={Boolean(hold)} final /></>
 }
 function BookingSummary({ hold, selectedMovie, selectedTheater, selectedShowtime, currency }) {
   return <aside className="booking-summary"><span>ĐƠN HÀNG CỦA BẠN</span><h3>{selectedMovie?.title || 'Chưa chọn phim'}</h3><dl><div><dt>Rạp / phòng</dt><dd>{selectedTheater?.name || '—'} {selectedShowtime ? '· ' + selectedShowtime.screenName : ''}</dd></div><div><dt>Suất chiếu</dt><dd>{selectedShowtime ? dateLabel(selectedShowtime.startsAt) + ' · ' + timeLabel(selectedShowtime.startsAt) : '—'}</dd></div><div><dt>Ghế đang giữ</dt><dd>{hold?.seats.map(item => item.label).join(', ') || 'Chưa giữ ghế'}</dd></div>{hold?.fnbItems.length > 0 && <div><dt>Bỏng nước</dt><dd>{hold.fnbItems.reduce((sum, item) => sum + item.quantity, 0)} phần</dd></div>}</dl><div className="summary-price"><span>Tổng tiền</span><strong>{hold ? currency(hold.totalAmount) : '—'}</strong></div><small>{hold ? 'Giá đã được xác nhận khi giữ chỗ. Đơn chưa thanh toán.' : 'Chọn ghế để rạp xác nhận giá và giữ chỗ.'}</small></aside>

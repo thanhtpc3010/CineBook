@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\FnbAdminController;
 use App\Http\Controllers\Api\FnbMenuController;
 use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\Api\MembershipController;
@@ -31,10 +32,12 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/showtimes/{id}/seats', [BookingController::class, 'seats'])->whereNumber('id');
         Route::middleware(RequireBookingUser::class)->group(function (): void {
             Route::get('/bookings/active', [BookingController::class, 'active']);
+            Route::get('/bookings', [BookingController::class, 'index']);
             Route::get('/bookings/{code}', [BookingController::class, 'show']);
             Route::post('/bookings', [BookingController::class, 'store'])->middleware('throttle:30,1');
             Route::put('/bookings/{code}', [BookingController::class, 'update']);
             Route::post('/bookings/{code}/cancel', [BookingController::class, 'cancel']);
+            Route::post('/bookings/{code}/confirm', [BookingController::class, 'confirm']);
         });
         Route::get('/auth/csrf', [AuthController::class, 'csrf']);
         Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:5,1');
@@ -42,6 +45,10 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::middleware(RequireAdmin::class)->group(function (): void {
+            Route::get('/admin/fnb', [FnbAdminController::class, 'index']);
+            Route::post('/admin/fnb/{type}', [FnbAdminController::class, 'store'])->whereIn('type', ['items', 'combos']);
+            Route::put('/admin/fnb/{type}/{id}', [FnbAdminController::class, 'update'])->whereIn('type', ['items', 'combos'])->whereNumber('id');
+            Route::delete('/admin/fnb/{type}/{id}', [FnbAdminController::class, 'destroy'])->whereIn('type', ['items', 'combos'])->whereNumber('id');
             Route::post('/showtimes', [BookingController::class, 'createShowtime']);
             Route::put('/membership-tiers/{id}', [MembershipController::class, 'update'])->whereNumber('id');
             Route::get('/promotions', [PromotionController::class, 'index']);
