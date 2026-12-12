@@ -31,7 +31,7 @@ export default function AdminLayout() {
       <div className="admin-topbar"><div className="topbar-left"><span className="breadcrumb-home">Workspace</span><Icon name="chevron" size={12} /><strong>{current[1]}</strong></div><span className="workspace-caption">THE SHOW STARTS HERE</span></div>
       {logoutError && <p className="admin-alert" role="alert">{logoutError}<button className="icon-button" onClick={() => setLogoutError('')} aria-label="Đóng lỗi"><Icon name="close" size={16} /></button></p>}
       <div className="admin-content"><Outlet /></div>
-      <footer className="admin-footer"><span>CINEBOOK · CINEMA WORKSPACE</span><span>Dữ liệu minh họa · Chỉ lưu trên trình duyệt này</span></footer>
+      <footer className="admin-footer"><span>CINEBOOK · CINEMA WORKSPACE</span><span>Lịch chiếu và giữ ghế được cập nhật từ hệ thống</span></footer>
     </div>
   </div>
 }

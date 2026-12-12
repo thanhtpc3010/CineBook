@@ -36,7 +36,11 @@ export default function AuthContainer({ mode }) {
       if (mode === 'register') {
         await authService.register(values)
         navigate('/login', { replace: true, state: { notice: 'Đăng ký thành công. Bạn có thể đăng nhập ngay.' } })
-      } else { await login(values); navigate('/dashboard', { replace: true }) }
+      } else {
+        await login(values)
+        const returnTo = new URLSearchParams(location.search).get('returnTo')
+        navigate(returnTo?.startsWith('/dashboard/bookings/') ? returnTo : '/dashboard', { replace: true })
+      }
     } catch (failure) {
       setError(failure.message); setErrors(failure.errors || {})
       form.elements.namedItem(Object.keys(failure.errors || {})[0])?.focus()

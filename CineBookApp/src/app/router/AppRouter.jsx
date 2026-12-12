@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/auth.context'
 import AuthContainer from '../../containers/auth/auth.container'
 import AdminLayout from '../../layout/admin/admin.layout'
@@ -9,10 +9,13 @@ import UsersContainer from '../../containers/users/users.container'
 import PromotionsContainer from '../../containers/promotions/promotions.container'
 import MembershipContainer from '../../containers/membership/membership.container'
 import FnbContainer from '../../containers/fnb/fnb.container'
+import ShowtimesContainer from '../../containers/showtimes/showtimes.container'
 function GuestRoute({ mode }) {
   const { user, checking } = useAuth()
+  const location = useLocation()
+  const returnTo = new URLSearchParams(location.search).get('returnTo')
   if (checking) return <div className="route-status" role="status">Đang kiểm tra phiên đăng nhập…</div>
-  return user ? <Navigate to="/dashboard" replace /> : <AuthContainer key={mode} mode={mode} />
+  return user ? <Navigate to={returnTo?.startsWith('/dashboard/bookings/') ? returnTo : '/dashboard'} replace /> : <AuthContainer key={mode} mode={mode} />
 }
 function AdminRoute({ children }) {
   const { user, checking } = useAuth()
@@ -33,6 +36,7 @@ export default function AppRouter() {
       <Route path="master-data/membership" element={<AdminRoute><MembershipContainer /></AdminRoute>} />
       <Route path="master-data/:catalog" element={<AdminRoute><MasterDataContainer /></AdminRoute>} />
       <Route path="users" element={<AdminRoute><UsersContainer /></AdminRoute>} />
+      <Route path="showtimes" element={<ShowtimesContainer />} />
       <Route path="fnb" element={<FnbContainer />} />
       <Route path="bookings" element={<Navigate to="movie" replace />} />
       <Route path="bookings/:step" element={<BookingContainer />} />

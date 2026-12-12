@@ -3,6 +3,7 @@ export class ApiError extends Error {
   constructor(message, status, errors = {}) { super(message); this.status = status; this.errors = errors }
 }
 let csrfToken = null
+export function resetCsrfToken() { csrfToken = null }
 export async function ensureCsrfToken() {
   if (csrfToken) return csrfToken
   const response = await fetch(`${base}/auth/csrf`, { credentials: 'include', headers: { Accept: 'application/json' } })

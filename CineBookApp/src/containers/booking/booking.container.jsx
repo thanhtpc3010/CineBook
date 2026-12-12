@@ -1,81 +1,205 @@
-import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import Icon from '../../components/Icon'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../auth/auth.context'
+import { bookingService } from '../../core/services/booking.service'
+import { fetchFnbMenu } from '../../core/services/fnb.service'
+import { formatCountdown, remainingSeconds } from '../../core/services/booking-clock'
 import BookingFlow from './components/booking-flow.component'
 import './booking.css'
 
 const steps = [
-  { key: 'movie', label: 'Chọn phim' },
-  { key: 'theater', label: 'Chọn rạp' },
-  { key: 'showtime', label: 'Chọn suất' },
-  { key: 'seats', label: 'Chọn ghế' },
-  { key: 'fnb', label: 'Bỏng nước' },
-  { key: 'review', label: 'Xác nhận' },
+  { key: 'movie', label: 'Chọn phim' }, { key: 'theater', label: 'Chọn rạp' },
+  { key: 'showtime', label: 'Chọn suất' }, { key: 'seats', label: 'Chọn ghế' },
+  { key: 'fnb', label: 'Bỏng nước' }, { key: 'review', label: 'Xác nhận' },
 ]
-
-const demoMovies = [
-  { id: 'movie-1', title: 'Mùa hè rực rỡ', meta: 'T13 · 112 phút', accent: 'summer' },
-  { id: 'movie-2', title: 'Quỹ đạo bí ẩn', meta: 'T16 · 126 phút', accent: 'orbit' },
-  { id: 'movie-3', title: 'Chuyến tàu lúc nửa đêm', meta: 'T13 · 104 phút', accent: 'midnight' },
-]
-
-const theaters = [
-  { id: 'hn-1', city: 'Hà Nội', name: 'CineBook Vincom Bà Triệu', address: '191 Bà Triệu, Hai Bà Trưng' },
-  { id: 'hn-2', city: 'Hà Nội', name: 'CineBook Times City', address: '458 Minh Khai, Hai Bà Trưng' },
-  { id: 'hcm-1', city: 'TP. Hồ Chí Minh', name: 'CineBook Landmark 81', address: '208 Nguyễn Hữu Cảnh, Bình Thạnh' },
-  { id: 'dn-1', city: 'Đà Nẵng', name: 'CineBook Vincom Ngô Quyền', address: '910A Ngô Quyền, Sơn Trà' },
-]
-
-const showtimes = ['09:40', '12:15', '15:00', '18:20', '21:10']
-const fnbItems = [
-  { id: 'combo-1', name: 'Combo Cinebook', detail: '1 bắp lớn + 2 nước', price: 129000 },
-  { id: 'popcorn-1', name: 'Bắp caramel lớn', detail: 'Vị caramel', price: 59000 },
-  { id: 'drink-1', name: 'Coca-Cola', detail: 'Ly 22 oz', price: 35000 },
-]
-const currency = amount => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(amount)
+const currency = amount => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(amount))
+const emptyChoice = { movieId: null, theaterId: null, showtimeId: null }
 
 export default function BookingContainer() {
   const { step = 'movie' } = useParams()
+  const [search] = useSearchParams()
+  const initialMovieId = Number(search.get('movieId')) || null
+  const { user, checking } = useAuth()
   const navigate = useNavigate()
-  const currentIndex = Math.max(0, steps.findIndex(item => item.key === step))
-  const [booking, setBooking] = useState({ movie: null, theater: null, date: 'Hôm nay, 22/11', showtime: null, seats: [], fnb: {} })
-  const selectedMovie = demoMovies.find(item => item.id === booking.movie)
-  const selectedTheater = theaters.find(item => item.id === booking.theater)
-  const fnbTotal = useMemo(() => fnbItems.reduce((total, item) => total + item.price * (booking.fnb[item.id] || 0), 0), [booking.fnb])
-  const seatTotal = booking.seats.length * 95000
+  const [catalog, setCatalog] = useState(null)
+  const [menu, setMenu] = useState({ items: [], combos: [] })
+  const [menuError, setMenuError] = useState('')
+  const [choice, setChoice] = useState({ movieId: initialMovieId, theaterId: Number(search.get('theaterId')) || null, showtimeId: Number(search.get('showtimeId')) || null })
+  const [hold, setHold] = useState(null)
+  const [seats, setSeats] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState(null)
+  const [reload, setReload] = useState(0)
+  const [refresh, setRefresh] = useState(0)
+  const [clock, setClock] = useState(() => performance.now())
+  const busyRef = useRef(false)
+  const pendingRef = useRef(false)
+  const mutationVersion = useRef(0)
+  const holdRef = useRef(null)
+  const userId = user?.id
 
-  function setValue(key, value) { setBooking(current => ({ ...current, [key]: value })) }
-  function goTo(index) {
-    const allowed = steps.slice(0, currentIndex + 1).map(item => item.key)
-    const target = steps[index]?.key
-    if (target && allowed.includes(target)) navigate(`/dashboard/bookings/${target}`)
+  function acceptHold(data) {
+    holdRef.current = data?.bookingStatus === 'Held' ? data : null
+    setHold(data?.bookingStatus === 'Held' ? { ...data, receivedAt: performance.now() } : null)
   }
-  function next() { if (currentIndex < steps.length - 1) navigate(`/dashboard/bookings/${steps[currentIndex + 1].key}`) }
-  function previous() { if (currentIndex > 0) navigate(`/dashboard/bookings/${steps[currentIndex - 1].key}`) }
+
+  useEffect(() => {
+    if (checking) return
+    const controller = new AbortController()
+    Promise.all([bookingService.catalog(controller.signal), userId ? bookingService.active(controller.signal) : Promise.resolve(null)])
+      .then(([data, active]) => {
+        if (controller.signal.aborted) return
+        setCatalog(data)
+        acceptHold(active)
+        const showtime = data.showtimes.find(item => item.id === active?.showtimeId)
+        if (showtime) setChoice({ movieId: showtime.movieId, theaterId: showtime.theaterId, showtimeId: showtime.id })
+        else setChoice(previous => {
+          const selected = data.showtimes.find(item => item.id === previous.showtimeId)
+          return selected ? { movieId: selected.movieId, theaterId: selected.theaterId, showtimeId: selected.id } : previous
+        })
+      }).catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
+    fetchFnbMenu().then(data => {
+      if (!controller.signal.aborted) { setMenu(data); setMenuError('') }
+    }).catch(failure => { if (!controller.signal.aborted) setMenuError(failure.message) })
+    return () => controller.abort()
+  }, [userId, checking, reload])
+
+  useEffect(() => {
+    const timer = setInterval(() => setClock(performance.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!choice.showtimeId) return
+    const controller = new AbortController()
+    let polling = false
+    async function load() {
+      if (polling || busyRef.current || pendingRef.current) return
+      polling = true
+      const version = mutationVersion.current
+      try {
+        const [map, active] = await Promise.all([
+          bookingService.seats(choice.showtimeId, controller.signal),
+          userId ? bookingService.active(controller.signal) : Promise.resolve(null),
+        ])
+        if (controller.signal.aborted || busyRef.current || pendingRef.current || version !== mutationVersion.current) return
+        setSeats({ ...map, showtimeId: choice.showtimeId })
+        if (holdRef.current && !active) setError('Đơn giữ chỗ đã kết thúc hoặc hết hạn. Bạn có thể chọn ghế lại.')
+        acceptHold(active)
+        if (active && active.showtimeId !== choice.showtimeId) {
+          setError('Bạn có đơn đang giữ ở suất khác. Hãy tải lại để tiếp tục đơn đó.')
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure.message)
+      } finally { polling = false }
+    }
+    load()
+    const timer = setInterval(load, 4000)
+    return () => { controller.abort(); clearInterval(timer) }
+  }, [choice.showtimeId, userId, refresh])
+
+  const seconds = remainingSeconds(hold, Math.max(0, clock - (hold?.receivedAt ?? clock)))
+  const activeHold = hold && hold.showtimeId === choice.showtimeId && seconds > 0 ? hold : null
+  const selectedMovie = catalog?.movies.find(item => item.id === choice.movieId)
+  const selectedTheater = catalog?.theaters.find(item => item.id === choice.theaterId)
+  const selectedShowtime = catalog?.showtimes.find(item => item.id === choice.showtimeId)
+  const seatMap = seats?.showtimeId === choice.showtimeId ? seats.seats : null
+  const fnbItems = [
+    ...menu.items.map(item => ({ id: item.foodid, type: 'food', name: item.itemname, price: item.price })),
+    ...menu.combos.map(item => ({ id: item.comboid, type: 'combo', name: item.comboname, price: item.price })),
+  ]
+  let stage = steps.some(item => item.key === step) ? step : 'movie'
+  if (stage !== 'movie' && !selectedMovie) stage = 'movie'
+  if (['showtime', 'seats', 'fnb', 'review'].includes(stage) && !selectedTheater) stage = selectedMovie ? 'theater' : 'movie'
+  if (['seats', 'fnb', 'review'].includes(stage) && !selectedShowtime) stage = 'showtime'
+  if (['fnb', 'review'].includes(stage) && !activeHold) stage = 'seats'
+  const currentIndex = steps.findIndex(item => item.key === stage)
+  const locked = busy || pending !== null
+
+  async function runAction(action) {
+    if (busyRef.current) return false
+    busyRef.current = true
+    mutationVersion.current += 1
+    pendingRef.current = true
+    setBusy(true); setPending(action); setError('')
+    try {
+      const data = action.type === 'cancel'
+        ? await bookingService.cancel(action.code)
+        : await bookingService.hold(action.data, action.code, action.key)
+      acceptHold(data)
+      setPending(null); pendingRef.current = false
+      if (data.bookingStatus !== 'Held' && action.type !== 'cancel') setError('Thời gian giữ ghế đã hết. Vui lòng chọn lại.')
+      return true
+    } catch (failure) {
+      setError(failure.message)
+      if (failure.status !== 0 && failure.status < 500) {
+        setPending(null); pendingRef.current = false
+      }
+      return false
+    } finally {
+      busyRef.current = false
+      mutationVersion.current += 1
+      setBusy(false)
+      setRefresh(value => value + 1)
+    }
+  }
+
+  async function changeChoice(key, value) {
+    if (locked || choice[key] === value) return
+    if (hold && seconds > 0) {
+      if (!window.confirm('Đổi lựa chọn sẽ hủy các ghế đang giữ. Bạn muốn tiếp tục?')) return
+      if (!await runAction({ type: 'cancel', code: hold.bookingCode })) return
+    }
+    setHold(null); setSeats(null); setError('')
+    setChoice(previous => key === 'movieId' ? { ...emptyChoice, movieId: value }
+      : key === 'theaterId' ? { ...previous, theaterId: value, showtimeId: null }
+        : { ...previous, showtimeId: value })
+  }
+
+  async function updateSeats(seatId) {
+    if (locked || !user) return
+    if (hold && seconds <= 0) { setHold(null); setError('Đã hết 10 phút giữ ghế. Vui lòng chọn ghế lại.'); return }
+    const selectedIds = activeHold?.seats.map(item => item.id) || []
+    const seatIds = selectedIds.includes(seatId) ? selectedIds.filter(id => id !== seatId) : [...selectedIds, seatId]
+    if (!seatIds.length && activeHold) {
+      await runAction({ type: 'cancel', code: activeHold.bookingCode })
+      return
+    }
+    await runAction({ type: 'hold', key: crypto.randomUUID(), code: activeHold?.bookingCode,
+      data: { showtimeId: choice.showtimeId, seatIds, fnbItems: activeHold?.fnbItems.map(({ type, itemId, quantity }) => ({ type, itemId, quantity })) || [] } })
+  }
+
+  async function updateFnb(item, quantity) {
+    if (locked || !activeHold) return
+    const items = activeHold.fnbItems.filter(row => row.type !== item.type || row.itemId !== item.id)
+      .map(({ type, itemId, quantity: count }) => ({ type, itemId, quantity: count }))
+    if (quantity > 0) items.push({ type: item.type, itemId: item.id, quantity })
+    await runAction({ type: 'hold', key: crypto.randomUUID(), code: activeHold.bookingCode,
+      data: { showtimeId: choice.showtimeId, seatIds: activeHold.seats.map(seat => seat.id), fnbItems: items } })
+  }
+
+  function move(index) {
+    if (!locked && steps[index]) navigate('/dashboard/bookings/' + steps[index].key)
+  }
+
+  if (!catalog) return <section className="booking-page booking-stage"><h1>Đặt vé xem phim</h1><p role={error ? 'alert' : 'status'}>{error || 'Đang tải phim và lịch chiếu…'}</p>{error && <button onClick={() => { setError(''); setReload(value => value + 1) }}>Thử lại</button>}</section>
 
   return <section className="booking-page">
-    <header className="booking-heading">
-      <div><span className="section-eyebrow">BOOK A MOVIE</span><h1>Đặt vé xem phim<span className="heading-dot">.</span></h1><p>Chọn trải nghiệm của bạn theo từng bước. Ghế chỉ được giữ khi bạn xác nhận đơn.</p></div>
-      <span className="booking-preview"><Icon name="info" size={15} /> Bản UI demo · chưa giữ ghế</span>
+    <header className="booking-heading"><div><span className="section-eyebrow">BOOK A MOVIE</span><h1>Đặt vé xem phim<span className="heading-dot">.</span></h1><p>Chọn ghế để giữ chỗ tối đa 10 phút cho đúng suất chiếu của bạn.</p></div>
+      {hold && <span className="booking-preview" role="timer" aria-label="Thời gian giữ ghế còn lại">{seconds ? 'Còn ' + formatCountdown(seconds) : 'Đã hết hạn giữ ghế'}</span>}
     </header>
-    <BookingFlow
-      step={step}
-      steps={steps}
-      currentIndex={currentIndex}
-      booking={booking}
-      movies={demoMovies}
-      theaters={theaters}
-      showtimes={showtimes}
-      fnbItems={fnbItems}
-      selectedMovie={selectedMovie}
-      selectedTheater={selectedTheater}
-      fnbTotal={fnbTotal}
-      seatTotal={seatTotal}
-      currency={currency}
-      onStep={goTo}
-      onValue={setValue}
-      onNext={next}
-      onPrevious={previous}
-    />
+    {error && <div className="booking-message" role="alert">{error}{pending && <button disabled={busy} onClick={() => runAction(pending)}>Kiểm tra lại yêu cầu</button>}</div>}
+    {hold && seconds <= 0 && <div className="booking-message" role="alert">Ghế đã hết thời gian giữ và có thể được người khác chọn.<button disabled={locked} onClick={() => { setHold(null); setRefresh(value => value + 1) }}>Chọn lại ghế</button></div>}
+    {!catalog.showtimes.length && <div className="booking-message">Hiện chưa có suất chiếu mở bán.{user?.isAdmin && <Link to="/dashboard/showtimes">Tạo lịch chiếu</Link>}</div>}
+    {hold && seconds > 0 && <div className="booking-hold-status">Mã giữ chỗ: <strong>{hold.bookingCode}</strong> · Đổi ghế hoặc bỏng nước không gia hạn thời gian.<button disabled={locked} onClick={() => { if (window.confirm('Hủy đơn và nhả tất cả ghế đang giữ?')) runAction({ type: 'cancel', code: hold.bookingCode }) }}>Hủy giữ chỗ</button></div>}
+    <BookingFlow step={stage} steps={steps} currentIndex={currentIndex} choice={choice} hold={activeHold}
+      movies={catalog.movies} theaters={catalog.theaters} showtimes={catalog.showtimes} seats={seatMap}
+      fnbItems={fnbItems} menuError={menuError} selectedMovie={selectedMovie} selectedTheater={selectedTheater}
+      selectedShowtime={selectedShowtime} currency={currency} locked={locked} user={user} countdown={formatCountdown(seconds)}
+      onChoice={changeChoice} onSeat={updateSeats} onFnb={updateFnb}
+      onStep={index => { if (index <= currentIndex) move(index) }}
+      onNext={() => move(currentIndex + 1)} onPrevious={() => move(currentIndex - 1)} />
+    {busy && <p className="booking-saving" role="status">Đang xác nhận lựa chọn với rạp…</p>}
   </section>
 }
