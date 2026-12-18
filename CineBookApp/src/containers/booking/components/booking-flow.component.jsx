@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import Icon from '../../../components/Icon'
+import FnbImage from '../../../components/FnbImage'
 
 const dateLabel = value => new Date(value).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short', day: '2-digit', month: '2-digit' })
 const timeLabel = value => new Date(value).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })
@@ -84,8 +85,8 @@ function FnbStep(props) {
     {menuError && <p role="alert">{menuError}</p>}<div className="fnb-list">{fnbItems.map(item => {
       const selected = hold?.fnbItems.find(row => row.type === item.type && row.itemId === item.id)
       const quantity = selected?.quantity || 0
-      return <article key={item.type + item.id}><div><strong>{item.name}</strong><b>{currency(selected?.unitPrice ?? item.price)}</b></div><div className="quantity-control"><button aria-label={'Bớt ' + item.name} type="button" onClick={() => onFnb(item, quantity - 1)} disabled={locked || !quantity}>−</button><output>{quantity}</output><button aria-label={'Thêm ' + item.name} type="button" onClick={() => onFnb(item, quantity + 1)} disabled={locked || quantity >= 20}>+</button></div></article>
-    })}</div>{!fnbItems.length && !menuError && <p>Chưa có thực đơn bỏng nước.</p>}<div className="booking-fnb-choice"><button type="button" className="secondary-action" disabled={locked || !hold} onClick={props.onNext}>{hold?.fnbItems.length ? 'Hoàn tất chọn món' : 'Không chọn bỏng nước'}</button></div><Footer {...props} /></>
+      return <article key={item.type + item.id}><FnbImage product={item} /><div className="fnb-choice-copy"><strong>{item.name}</strong><b>{currency(selected?.unitPrice ?? item.price)}</b></div><div className="quantity-control"><button aria-label={'Bớt ' + item.name} type="button" onClick={() => onFnb(item, quantity - 1)} disabled={locked || !quantity}>−</button><output>{quantity}</output><button aria-label={'Thêm ' + item.name} type="button" onClick={() => onFnb(item, quantity + 1)} disabled={locked || quantity >= 20}>+</button></div></article>
+    })}</div>{fnbItems.length > 0 && <p className="fnb-image-note">Hình ảnh mang tính minh họa.</p>}{!fnbItems.length && !menuError && <p>Chưa có thực đơn bỏng nước.</p>}<div className="booking-fnb-choice"><button type="button" className="secondary-action" disabled={locked || !hold} onClick={props.onNext}>{hold?.fnbItems.length ? 'Hoàn tất chọn món' : 'Không chọn bỏng nước'}</button></div><Footer {...props} /></>
 }
 function ReviewStep(props) {
   const { hold, selectedMovie, selectedTheater, selectedShowtime, countdown } = props

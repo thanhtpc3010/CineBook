@@ -16,7 +16,7 @@ export default function MovieSlider({ movies, genres, today, onSelect }) {
   }, [])
   useEffect(() => {
     if (paused || hovered || focused || hidden || movies.length < 2) return
-    const timer = setTimeout(() => setIndex((currentIndex + 1) % movies.length), 10000)
+    const timer = setTimeout(() => setIndex((currentIndex + 1) % movies.length), 5000)
     return () => clearTimeout(timer)
   }, [currentIndex, movies.length, paused, hovered, focused, hidden])
   if (!movies.length) return <section className="cinema-hero hero-empty"><span className="section-eyebrow">CINEBOOK PRESENTS</span><h1>Màn ảnh đang chờ<br />câu chuyện tiếp theo.</h1><p>Thêm phim và ngày khởi chiếu trong Master Data để bắt đầu.</p></section>
@@ -34,6 +34,6 @@ export default function MovieSlider({ movies, genres, today, onSelect }) {
       <p>{movie.synopsis || 'Một câu chuyện mới. Một trải nghiệm đáng nhớ. Hẹn gặp bạn trước màn ảnh rộng.'}</p>
       <div className="hero-cta"><button className="cinema-red-button" onClick={() => onSelect(movie)}>Khám phá bộ phim<Icon name="arrow" size={17} /></button><span>KHỞI CHIẾU<strong>{releaseLabel(movie.releasedate)}</strong></span></div>
     </div>
-    <div className="slider-footer"><div className="slider-pagination"><span className="slide-number">{String(currentIndex + 1).padStart(2, '0')}</span><div className="slide-dots">{movies.map((item, i) => <button key={item.movieid} className={i === currentIndex ? 'selected' : ''} aria-label={`Xem phim ${item.title}`} aria-current={i === currentIndex ? 'true' : undefined} onClick={() => setIndex(i)} />)}</div><span className="slide-total">/ {String(movies.length).padStart(2, '0')}</span></div><div className="slider-controls"><span className="slide-interval">10 GIÂY / PHIM</span><button aria-label={paused ? 'Bật tự chuyển phim' : 'Tạm dừng tự chuyển'} aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? '▶' : 'Ⅱ'}</button><button disabled={movies.length < 2} aria-label="Phim trước" onClick={() => move(-1)}>←</button><button disabled={movies.length < 2} aria-label="Phim tiếp theo" onClick={() => move(1)}>→</button></div></div>
+    <div className="slider-footer"><div className="slider-pagination"><span className="slide-number">{String(currentIndex + 1).padStart(2, '0')}</span><div className="slide-dots">{movies.map((item, i) => <button key={item.movieid} className={i === currentIndex ? 'selected' : ''} aria-label={`Xem phim ${item.title}`} aria-current={i === currentIndex ? 'true' : undefined} onClick={() => setIndex(i)} />)}</div><span className="slide-total">/ {String(movies.length).padStart(2, '0')}</span></div><div className="slider-controls"><button aria-label={paused ? 'Bật tự chuyển phim' : 'Tạm dừng tự chuyển'} aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? '▶' : 'Ⅱ'}</button><button disabled={movies.length < 2} aria-label="Phim trước" onClick={() => move(-1)}>←</button><button disabled={movies.length < 2} aria-label="Phim tiếp theo" onClick={() => move(1)}>→</button></div></div>
   </section>
 }

@@ -106,8 +106,8 @@ export default function BookingContainer() {
   const selectedShowtime = catalog?.showtimes.find(item => item.id === choice.showtimeId)
   const seatMap = seats?.showtimeId === choice.showtimeId ? seats.seats : null
   const fnbItems = [
-    ...menu.items.map(item => ({ id: item.foodid, type: 'food', name: item.itemname, price: item.price })),
-    ...menu.combos.map(item => ({ id: item.comboid, type: 'combo', name: item.comboname, price: item.price })),
+    ...menu.items.map(item => ({ ...item, id: item.foodid, type: 'food', name: item.itemname })),
+    ...menu.combos.map(item => ({ ...item, id: item.comboid, type: 'combo', name: item.comboname })),
   ]
   let stage = steps.some(item => item.key === step) ? step : 'movie'
   if (stage !== 'movie' && !selectedMovie) stage = 'movie'

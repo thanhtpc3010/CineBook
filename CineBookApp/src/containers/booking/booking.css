@@ -5,3 +5,5 @@
 .my-ticket-list{display:grid;gap:16px}.my-ticket{min-height:0;display:flex;justify-content:space-between;gap:24px}.my-ticket h2{font-size:20px;margin:8px 0}.my-ticket p{font-size:13px;line-height:1.6;margin:6px 0}@media(max-width:600px){.my-ticket{flex-direction:column}}
 .booking-fnb-choice{display:flex;justify-content:flex-end;margin-top:20px}
 .ticket-qr{display:flex;align-items:center;flex-direction:column;gap:5px;flex-shrink:0}.ticket-qr svg{display:block;background:#fff;border:1px solid #e8dfc8;border-radius:6px}.ticket-qr small{font-size:11px;color:#806f59}
+
+.fnb-list article{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:16px}.fnb-list .fnb-product-image{width:84px;height:84px;border-radius:8px}.fnb-choice-copy{min-width:0}.fnb-image-note{font-size:11px;color:#9c886b;margin:12px 0}.fnb-list .quantity-control{flex-shrink:0}@media(max-width:560px){.fnb-list article{grid-template-columns:64px minmax(0,1fr);gap:10px 12px}.fnb-list .fnb-product-image{width:64px;height:64px;grid-row:span 2}.fnb-list .quantity-control{grid-column:2;justify-self:start}}
