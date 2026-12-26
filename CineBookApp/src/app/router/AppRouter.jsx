@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/auth.context'
 import AuthContainer from '../../containers/auth/auth.container'
 import AdminLayout from '../../layout/admin/admin.layout'
@@ -17,6 +17,16 @@ function GuestRoute({ mode }) {
   const returnTo = new URLSearchParams(location.search).get('returnTo')
   if (checking) return <div className="route-status" role="status">Đang kiểm tra phiên đăng nhập…</div>
   return user ? <Navigate to={returnTo?.startsWith('/dashboard/bookings/') ? returnTo : '/dashboard'} replace /> : <AuthContainer key={mode} mode={mode} />
+}
+function BookingRoute() {
+  const { user, checking } = useAuth()
+  const location = useLocation()
+  const pathname = location.pathname.replace(/\/$/, '') === '/dashboard/bookings' ? '/dashboard/bookings/movie' : location.pathname
+  const returnTo = pathname + location.search + location.hash
+  if (checking) return <div className="route-status" role="status">Đang kiểm tra phiên đăng nhập…</div>
+  if (!user) return <Navigate to={'/login?returnTo=' + encodeURIComponent(returnTo)} replace />
+  if (pathname !== location.pathname) return <Navigate to={returnTo} replace />
+  return <Outlet />
 }
 function AdminRoute({ children }) {
   const { user, checking } = useAuth()
@@ -39,8 +49,9 @@ export default function AppRouter() {
       <Route path="users" element={<AdminRoute><UsersContainer /></AdminRoute>} />
       <Route path="showtimes" element={<ShowtimesContainer />} />
       <Route path="fnb" element={<FnbContainer />} />
-      <Route path="bookings" element={<Navigate to="movie" replace />} />
-      <Route path="bookings/:step" element={<BookingContainer />} />
+      <Route path="bookings" element={<BookingRoute />}>
+        <Route path=":step" element={<BookingContainer />} />
+      </Route>
       <Route path="my-tickets" element={<MyTicketsContainer />} />
       <Route path=":module" element={<DashboardContainer />} />
     </Route>

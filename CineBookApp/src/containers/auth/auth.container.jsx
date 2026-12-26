@@ -35,7 +35,7 @@ export default function AuthContainer({ mode }) {
     try {
       if (mode === 'register') {
         await authService.register(values)
-        navigate('/login', { replace: true, state: { notice: 'Đăng ký thành công. Bạn có thể đăng nhập ngay.' } })
+        navigate('/login' + location.search, { replace: true, state: { notice: 'Đăng ký thành công. Bạn có thể đăng nhập ngay.' } })
       } else {
         await login(values)
         const returnTo = new URLSearchParams(location.search).get('returnTo')

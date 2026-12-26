@@ -1,6 +1,7 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import FormField from '../../../components/FormField'
 export default function RegisterComponent({ onSubmit, busy, error, errors }) {
+  const { search } = useLocation()
   return <>
     <div className="form-heading"><span className="eyebrow">BẮT ĐẦU HÀNH TRÌNH</span><h1>Tạo tài khoản</h1><p>Một tài khoản, mọi khoảnh khắc điện ảnh.</p></div>
     {error && <p className="notice" role="alert">{error}</p>}
@@ -12,6 +13,6 @@ export default function RegisterComponent({ onSubmit, busy, error, errors }) {
       <FormField label="Xác nhận mật khẩu" name="passwordConfirmation" type="password" autoComplete="new-password" placeholder="Nhập lại mật khẩu" required minLength={8} maxLength={128} error={errors.passwordConfirmation} />
       <button className="primary-button" type="submit">{busy ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}<span aria-hidden="true">↗</span></button>
     </fieldset></form>
-    <p className="switch-form">Đã có tài khoản? <Link to="/login">Đăng nhập</Link></p>
+    <p className="switch-form">Đã có tài khoản? <Link to={'/login' + search}>Đăng nhập</Link></p>
   </>
 }

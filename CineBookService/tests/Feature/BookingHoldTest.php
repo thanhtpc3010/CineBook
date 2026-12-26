@@ -266,6 +266,24 @@ class BookingHoldTest extends TestCase
         $this->assertSame($held['expiresAt'], $changed['expiresAt']);
     }
 
+    public function test_food_only_changes_preserve_held_pair_prices_and_expiry(): void
+    {
+        $held = $this->hold(1, [3, 6], 1, 'pair-before-food');
+        $slots = DB::table('showtimeseats')->where('showtimeid', 1)->whereIn('seatid', [3, 6])->orderBy('seatid')->get()->all();
+        $this->travel(2)->minutes();
+        DB::table('seatcategories')->where('categoryid', 3)->update(['fixedprice' => '220000']);
+        $changed = $this->hold(1, [3, 6], 1, 'pair-add-food', $held['bookingCode'], [['type' => 'food', 'itemId' => 1, 'quantity' => 2]]);
+        $this->assertSame('250000.00', $changed['totalAmount']);
+        $this->assertSame($held['seats'], $changed['seats']);
+        $this->assertSame($held['expiresAt'], $changed['expiresAt']);
+        $this->assertEquals($slots, DB::table('showtimeseats')->where('showtimeid', 1)->whereIn('seatid', [3, 6])->orderBy('seatid')->get()->all());
+        $removed = $this->hold(1, [3, 6], 1, 'pair-remove-food', $held['bookingCode']);
+        $this->assertSame('180000.00', $removed['totalAmount']);
+        $this->assertSame([], $removed['fnbItems']);
+        $this->assertSame($held['expiresAt'], $removed['expiresAt']);
+        $this->assertHttpError(409, fn () => $this->hold(2, [3, 6], 1, 'pair-competitor'));
+    }
+
     public function test_idempotent_replay_returns_one_booking_without_extending_expiry(): void
     {
         $held = $this->hold();

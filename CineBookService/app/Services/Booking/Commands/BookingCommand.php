@@ -90,7 +90,8 @@ class BookingCommand
                 $total += BookingMoney::cents($item['unitprice']) * $item['quantity'];
             }
 
-            if (! $booking) {
+            $isNewBooking = ! $booking;
+            if ($isNewBooking) {
                 $expires = now()->addMinutes(10);
                 if ($startsAt->isBefore($expires)) {
                     $expires = $startsAt;
@@ -101,20 +102,32 @@ class BookingCommand
                     'totalamount' => BookingMoney::format($total), 'paymentstatus' => 'Pending', 'bookingstatus' => 'Held',
                     'expiresat' => $expires->toIso8601String(), 'createdat' => now(BookingQuery::TIMEZONE)->toDateTimeString(),
                 ], 'bookingid');
-                $booking = DB::table('bookings')->where('bookingid', $bookingId)->first();
+                $booking = (object) ['bookingid' => $bookingId, 'bookingcode' => $newCode, 'expiresat' => $expires->toIso8601String()];
             }
 
-            DB::table('showtimeseats')->where('bookingid', $booking->bookingid)->where('status', 'Held')
-                ->whereNotIn('seatid', $seatIds)->update(['status' => 'Available', 'bookingid' => null, 'holdexpiresat' => null]);
-            DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->whereIn('seatid', $seatIds)
-                ->update(['status' => 'Held', 'bookingid' => $booking->bookingid, 'holdexpiresat' => $booking->expiresat]);
-            DB::table('bookingdetails')->where('bookingid', $booking->bookingid)->delete();
-            DB::table('bookingdetails')->insert(array_map(fn (array $row): array => [...$row, 'bookingid' => $booking->bookingid], $details));
-            DB::table('bookingfnb')->where('bookingid', $booking->bookingid)->delete();
+            $previousSeatIds = $oldPrices->keys()->map(fn ($id): int => (int) $id)->sort()->values()->all();
+            $sameReservation = ! $isNewBooking && $previousSeatIds === $seatIds && $slots->count() === count($seatIds)
+                && $slots->every(fn (object $slot): bool => $slot->status === 'Held' && (int) $slot->bookingid === (int) $booking->bookingid
+                    && $slot->holdexpiresat === $booking->expiresat);
+            if (! $sameReservation) {
+                if (! $isNewBooking) {
+                    DB::table('showtimeseats')->where('bookingid', $booking->bookingid)->where('status', 'Held')
+                        ->whereNotIn('seatid', $seatIds)->update(['status' => 'Available', 'bookingid' => null, 'holdexpiresat' => null]);
+                    DB::table('bookingdetails')->where('bookingid', $booking->bookingid)->delete();
+                }
+                DB::table('showtimeseats')->where('showtimeid', $showtime->showtimeid)->whereIn('seatid', $seatIds)
+                    ->update(['status' => 'Held', 'bookingid' => $booking->bookingid, 'holdexpiresat' => $booking->expiresat]);
+                DB::table('bookingdetails')->insert(array_map(fn (array $row): array => [...$row, 'bookingid' => $booking->bookingid], $details));
+            }
+            if (! $isNewBooking) {
+                DB::table('bookingfnb')->where('bookingid', $booking->bookingid)->delete();
+            }
             if ($fnb !== []) {
                 DB::table('bookingfnb')->insert(array_map(fn (array $row): array => [...$row, 'bookingid' => $booking->bookingid], $fnb));
             }
-            DB::table('bookings')->where('bookingid', $booking->bookingid)->update(['totalamount' => BookingMoney::format($total)]);
+            if (! $isNewBooking) {
+                DB::table('bookings')->where('bookingid', $booking->bookingid)->update(['totalamount' => BookingMoney::format($total)]);
+            }
             DB::table('bookingrequests')->insert(['userid' => $userId, 'idempotencykey' => $input['idempotencyKey'],
                 'requesthash' => $hash, 'bookingid' => $booking->bookingid]);
 
@@ -142,6 +155,7 @@ class BookingCommand
                     ->where('status', 'Sold')->whereIn('seatid', $seatIds)->count();
                 abort_if($seatIds->isEmpty() || $soldCount !== $seatIds->count(), 409, 'Ghế không còn thuộc đơn đặt vé.');
                 DB::table('bookings')->where('bookingid', $current->bookingid)->update(['paymentstatus' => 'Paid', 'paidat' => now()->toIso8601String()]);
+
                 return;
             }
             abort_unless($current->bookingstatus === 'Held' && $current->paymentstatus === 'Pending'
@@ -207,10 +221,9 @@ class BookingCommand
 
     private function initializeSeats(object $showtime): void
     {
-        $rows = DB::table('seats')->where('screenid', $showtime->screenid)->orderBy('seatid')->pluck('seatid')
-            ->map(fn (int $id): array => ['showtimeid' => $showtime->showtimeid, 'screenid' => $showtime->screenid, 'seatid' => $id, 'status' => 'Available'])->all();
-        abort_if($rows === [], 422, 'Phòng chiếu chưa có sơ đồ ghế.');
-        DB::table('showtimeseats')->insertOrIgnore($rows);
+        DB::table('showtimeseats')->insertOrIgnoreUsing(['showtimeid', 'screenid', 'seatid', 'status'],
+            DB::table('seats')->where('screenid', $showtime->screenid)->orderBy('seatid')
+                ->selectRaw('? AS showtimeid, screenid, seatid, ? AS status', [$showtime->showtimeid, 'Available']));
     }
 
     private function expireLocked(object $showtime): int

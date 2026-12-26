@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/auth.context'
 import { bookingService } from '../../core/services/booking.service'
 import { fetchFnbMenu } from '../../core/services/fnb.service'
+import { ensureCsrfToken } from '../../core/services/auth.service'
 import { formatCountdown, remainingSeconds } from '../../core/services/booking-clock'
 import BookingFlow from './components/booking-flow.component'
 import './booking.css'
@@ -12,7 +13,8 @@ const steps = [
   { key: 'showtime', label: 'Chọn suất' }, { key: 'seats', label: 'Chọn ghế' },
   { key: 'fnb', label: 'Bỏng nước' }, { key: 'review', label: 'Xác nhận' },
 ]
-const currency = amount => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(amount))
+const moneyFormatter = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 })
+const currency = amount => moneyFormatter.format(Number(amount))
 const emptyChoice = { movieId: null, theaterId: null, showtimeId: null }
 
 export default function BookingContainer() {
@@ -38,6 +40,7 @@ export default function BookingContainer() {
   const mutationVersion = useRef(0)
   const holdRef = useRef(null)
   const userId = user?.id
+  const hasHold = Boolean(hold)
 
   function acceptHold(data) {
     holdRef.current = data?.bookingStatus === 'Held' ? data : null
@@ -66,16 +69,39 @@ export default function BookingContainer() {
   }, [userId, checking, reload])
 
   useEffect(() => {
+    if (!hasHold) return
     const timer = setInterval(() => setClock(performance.now()), 1000)
     return () => clearInterval(timer)
-  }, [])
+  }, [hasHold])
+
+  const seconds = remainingSeconds(hold, Math.max(0, clock - (hold?.receivedAt ?? clock)))
+  const activeHold = hold && hold.showtimeId === choice.showtimeId && seconds > 0 ? hold : null
+  const selectedMovie = catalog?.movies.find(item => item.id === choice.movieId)
+  const selectedTheater = catalog?.theaters.find(item => item.id === choice.theaterId)
+  const selectedShowtime = catalog?.showtimes.find(item => item.id === choice.showtimeId)
+  const seatMap = seats?.showtimeId === choice.showtimeId ? seats.seats : null
+  const fnbItems = useMemo(() => [
+    ...menu.items.map(item => ({ ...item, id: item.foodid, type: 'food', name: item.itemname })),
+    ...menu.combos.map(item => ({ ...item, id: item.comboid, type: 'combo', name: item.comboname })),
+  ], [menu])
+  let stage = steps.some(item => item.key === step) ? step : 'movie'
+  if (stage !== 'movie' && !selectedMovie) stage = 'movie'
+  if (['showtime', 'seats', 'fnb', 'review'].includes(stage) && !selectedTheater) stage = selectedMovie ? 'theater' : 'movie'
+  if (['seats', 'fnb', 'review'].includes(stage) && !selectedShowtime) stage = 'showtime'
+  if (['fnb', 'review'].includes(stage) && !activeHold) stage = 'seats'
+  const currentIndex = steps.findIndex(item => item.key === stage)
+  const locked = busy || pending !== null
 
   useEffect(() => {
-    if (!choice.showtimeId) return
+    if (stage === 'showtime' || stage === 'seats') ensureCsrfToken().catch(() => {})
+  }, [stage])
+
+  useEffect(() => {
+    if (!catalog || stage !== 'seats' || !choice.showtimeId) return
     const controller = new AbortController()
     let polling = false
     async function load() {
-      if (polling || busyRef.current || pendingRef.current) return
+      if (document.hidden || polling || busyRef.current || pendingRef.current) return
       polling = true
       const version = mutationVersion.current
       try {
@@ -95,27 +121,15 @@ export default function BookingContainer() {
       } finally { polling = false }
     }
     load()
-    const timer = setInterval(load, 4000)
-    return () => { controller.abort(); clearInterval(timer) }
-  }, [choice.showtimeId, userId, refresh])
-
-  const seconds = remainingSeconds(hold, Math.max(0, clock - (hold?.receivedAt ?? clock)))
-  const activeHold = hold && hold.showtimeId === choice.showtimeId && seconds > 0 ? hold : null
-  const selectedMovie = catalog?.movies.find(item => item.id === choice.movieId)
-  const selectedTheater = catalog?.theaters.find(item => item.id === choice.theaterId)
-  const selectedShowtime = catalog?.showtimes.find(item => item.id === choice.showtimeId)
-  const seatMap = seats?.showtimeId === choice.showtimeId ? seats.seats : null
-  const fnbItems = [
-    ...menu.items.map(item => ({ ...item, id: item.foodid, type: 'food', name: item.itemname })),
-    ...menu.combos.map(item => ({ ...item, id: item.comboid, type: 'combo', name: item.comboname })),
-  ]
-  let stage = steps.some(item => item.key === step) ? step : 'movie'
-  if (stage !== 'movie' && !selectedMovie) stage = 'movie'
-  if (['showtime', 'seats', 'fnb', 'review'].includes(stage) && !selectedTheater) stage = selectedMovie ? 'theater' : 'movie'
-  if (['seats', 'fnb', 'review'].includes(stage) && !selectedShowtime) stage = 'showtime'
-  if (['fnb', 'review'].includes(stage) && !activeHold) stage = 'seats'
-  const currentIndex = steps.findIndex(item => item.key === stage)
-  const locked = busy || pending !== null
+    const timer = setInterval(load, 8000)
+    window.addEventListener('focus', load)
+    document.addEventListener('visibilitychange', load)
+    return () => {
+      controller.abort(); clearInterval(timer)
+      window.removeEventListener('focus', load)
+      document.removeEventListener('visibilitychange', load)
+    }
+  }, [catalog, stage, choice.showtimeId, userId, refresh])
 
   async function runAction(action) {
     if (busyRef.current) return false
@@ -210,10 +224,11 @@ export default function BookingContainer() {
       movies={catalog.movies} theaters={catalog.theaters} showtimes={catalog.showtimes} seats={seatMap}
       fnbItems={fnbItems} menuError={menuError} selectedMovie={selectedMovie} selectedTheater={selectedTheater}
       selectedShowtime={selectedShowtime} currency={currency} locked={locked} user={user} countdown={formatCountdown(seconds)}
+      saving={busy} pendingSeatIds={busy && pending?.type === 'hold' ? pending.data.seatIds : null}
+      pendingFnbItems={busy && pending?.type === 'hold' ? pending.data.fnbItems : null}
       onChoice={changeChoice} onSeat={updateSeats} onFnb={updateFnb}
       onConfirm={() => { if (activeHold) runAction({ type: 'confirm', code: activeHold.bookingCode }) }}
       onStep={index => { if (index <= currentIndex) move(index) }}
       onNext={() => move(currentIndex + 1)} onPrevious={() => move(currentIndex - 1)} />
-    {busy && <p className="booking-saving" role="status">Đang xác nhận lựa chọn với rạp…</p>}
   </section>
 }
